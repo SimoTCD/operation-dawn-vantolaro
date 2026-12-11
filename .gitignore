@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+~$*
+
+# Excel 打开时产生的临时锁文件
+~$*.xlsx
+
+# 嵌套旧仓库的元数据；同步脚本会临时改名，工作文件照常纳入版本控制
+**/.git/
+**/.git_off/
