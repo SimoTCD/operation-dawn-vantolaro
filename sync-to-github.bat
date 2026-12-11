@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 echo [4/4] Pushing to origin/main...
-git push origin main
+git -c http.curloptIpResolve=4 push origin main
 set "RC=%ERRORLEVEL%"
 
 echo Restoring nested git metadata...
