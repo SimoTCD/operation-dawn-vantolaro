@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+~$*
+
+# Excel 打开时产生的临时锁文件
+~$*.xlsx
+
+# 构建产物（可随时由 build 重新生成，不进版本库）
+# 归档里的旧产物（归档/07-产物/）是要留档的，所以只忽略 产出/ 这一处。
+产出/
+
+# WorkBuddy 会话临时数据
+.workbuddy/

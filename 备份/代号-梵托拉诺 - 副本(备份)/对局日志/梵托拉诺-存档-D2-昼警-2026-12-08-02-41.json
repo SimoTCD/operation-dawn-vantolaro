@@ -1,0 +1,1605 @@
+{
+  "format": "fantolano-save",
+  "app": "梵托拉诺 · 沙盒裁判器",
+  "version": "v1.5.2",
+  "savedAt": "2026-12-08T02:41:15.259Z",
+  "seq": [
+    {
+      "day": 0,
+      "slot": -1,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "额外回合"
+    },
+    {
+      "day": 1,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 1,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 1,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 1,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 2,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 2,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 2,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 2,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 3,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 3,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 3,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 3,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 4,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 4,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 4,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 4,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 5,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 5,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 5,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 5,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 6,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 6,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 6,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 6,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 7,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 7,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 7,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 7,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 8,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 8,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 8,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 8,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 9,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 9,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 9,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 9,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    },
+    {
+      "day": 10,
+      "slot": 0,
+      "side": "police",
+      "phase": "昼",
+      "label": "昼·警"
+    },
+    {
+      "day": 10,
+      "slot": 1,
+      "side": "mafia",
+      "phase": "昼",
+      "label": "昼·黑"
+    },
+    {
+      "day": 10,
+      "slot": 2,
+      "side": "mafia",
+      "phase": "夜",
+      "label": "夜·黑"
+    },
+    {
+      "day": 10,
+      "slot": 3,
+      "side": "police",
+      "phase": "夜",
+      "label": "夜·警"
+    }
+  ],
+  "uid": 17,
+  "state": {
+    "turn": 5,
+    "support": -4,
+    "blood": 0,
+    "caps": {
+      "墓园": {
+        "p": 0,
+        "m": 0
+      },
+      "坡顶": {
+        "p": 0,
+        "m": 0
+      },
+      "石板巷": {
+        "p": 0,
+        "m": 0
+      },
+      "大拱门": {
+        "p": 0,
+        "m": 0
+      },
+      "车站": {
+        "p": 0,
+        "m": 0
+      },
+      "新城": {
+        "p": 0,
+        "m": 0
+      },
+      "烟囱区": {
+        "p": 0,
+        "m": 1
+      },
+      "钟楼": {
+        "p": 1,
+        "m": 0
+      },
+      "河湾": {
+        "p": 0,
+        "m": 1
+      },
+      "铁桥": {
+        "p": 0,
+        "m": 2
+      },
+      "货场": {
+        "p": 0,
+        "m": 0
+      },
+      "码头": {
+        "p": 0,
+        "m": 0
+      },
+      "渔市": {
+        "p": 0,
+        "m": 0
+      },
+      "滨海道": {
+        "p": 0,
+        "m": 0
+      }
+    },
+    "capsDead": {
+      "墓园": 0,
+      "坡顶": 0,
+      "石板巷": 0,
+      "大拱门": 0,
+      "车站": 0,
+      "新城": 0,
+      "烟囱区": 0,
+      "钟楼": 0,
+      "河湾": 0,
+      "铁桥": 0,
+      "货场": 0,
+      "码头": 0,
+      "渔市": 0,
+      "滨海道": 0
+    },
+    "yellUsed": {
+      "烟囱区": true,
+      "河湾": true,
+      "铁桥": true
+    },
+    "speechToday": 0,
+    "monitors": [],
+    "buildingsDown": {},
+    "ground": [
+      {
+        "dist": "大拱门",
+        "name": "弹簧刀"
+      },
+      {
+        "dist": "大拱门",
+        "name": "手枪"
+      }
+    ],
+    "jail": [],
+    "freeMonitor": false,
+    "hideout": "石板巷",
+    "hideoutFound": false,
+    "blackMarketOpen": true,
+    "market": {
+      "public": [
+        "绷带",
+        "绷带",
+        "绷带",
+        "医疗包",
+        "医疗包",
+        "手枪",
+        "手枪",
+        "望远镜"
+      ],
+      "black": [
+        "毒针",
+        "截短霰弹枪",
+        "炸药",
+        "轻型防弹衣",
+        "消音器"
+      ]
+    },
+    "log": [
+      {
+        "n": 1,
+        "t": 0,
+        "kind": "sys",
+        "msg": "开局：10 天 · 警方 10 人 · 黑方 7 人",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 2,
+        "t": 0,
+        "kind": "sys",
+        "msg": "黑方先执行一个额外回合（§3.4）",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 3,
+        "t": 0,
+        "kind": "rule",
+        "msg": "开局方案：警方 <b>反斩首预案</b>　·　黑方 <b>斩首行动</b>（窝点 石板巷）",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 4,
+        "t": 0,
+        "kind": "sys",
+        "msg": "<b>马仔（仔C）</b> 激活（烟囱区）",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 5,
+        "t": 0,
+        "kind": "mafia",
+        "msg": "支持度 0 → -2　（轻度恐吓 @烟囱区（占据 1 格舆论容量））",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 6,
+        "t": 0,
+        "kind": "sys",
+        "msg": "马仔（仔C） 明置（恐吓）",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 7,
+        "t": 0,
+        "kind": "sys",
+        "msg": "马仔（仔C） 移动 烟囱区 → 河湾",
+        "day": 0,
+        "slot": "额外回合"
+      },
+      {
+        "n": 8,
+        "t": 1,
+        "kind": "sys",
+        "msg": "— 第 1 天 昼·警 —",
+        "day": 1,
+        "slot": "昼·警"
+      },
+      {
+        "n": 9,
+        "t": 1,
+        "kind": "sys",
+        "msg": "<b>市长（市）</b> 激活（钟楼）",
+        "day": 1,
+        "slot": "昼·警"
+      },
+      {
+        "n": 10,
+        "t": 1,
+        "kind": "police",
+        "msg": "支持度 -2 → +1　（演讲 @钟楼（市长被摄像看到，支持度额外 +1））",
+        "day": 1,
+        "slot": "昼·警"
+      },
+      {
+        "n": 11,
+        "t": 1,
+        "kind": "rule",
+        "msg": "市长（市）「受保护」直到当天结束：受到的所有伤害 −1，毒素伤害除外",
+        "day": 1,
+        "slot": "昼·警"
+      },
+      {
+        "n": 12,
+        "t": 2,
+        "kind": "sys",
+        "msg": "— 第 1 天 昼·黑 —",
+        "day": 1,
+        "slot": "昼·黑"
+      },
+      {
+        "n": 13,
+        "t": 2,
+        "kind": "sys",
+        "msg": "<b>马仔（仔C）</b> 激活（河湾）",
+        "day": 1,
+        "slot": "昼·黑"
+      },
+      {
+        "n": 14,
+        "t": 2,
+        "kind": "mafia",
+        "msg": "支持度 +1 → -1　（轻度恐吓 @河湾（占据 1 格舆论容量））",
+        "day": 1,
+        "slot": "昼·黑"
+      },
+      {
+        "n": 15,
+        "t": 2,
+        "kind": "sys",
+        "msg": "马仔（仔C） 移动 河湾 → 铁桥",
+        "day": 1,
+        "slot": "昼·黑"
+      },
+      {
+        "n": 16,
+        "t": 3,
+        "kind": "sys",
+        "msg": "— 第 1 天 夜·黑 —",
+        "day": 1,
+        "slot": "夜·黑"
+      },
+      {
+        "n": 17,
+        "t": 3,
+        "kind": "sys",
+        "msg": "<b>马仔（仔C）</b> 激活（铁桥）",
+        "day": 1,
+        "slot": "夜·黑"
+      },
+      {
+        "n": 18,
+        "t": 3,
+        "kind": "mafia",
+        "msg": "支持度 -1 → -4　（重度恐吓 @铁桥（占据 2 格舆论容量））",
+        "day": 1,
+        "slot": "夜·黑"
+      },
+      {
+        "n": 19,
+        "t": 3,
+        "kind": "sys",
+        "msg": "马仔（仔C） 移动 铁桥 → 货场",
+        "day": 1,
+        "slot": "夜·黑"
+      },
+      {
+        "n": 20,
+        "t": 4,
+        "kind": "sys",
+        "msg": "— 第 1 天 夜·警 —",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 21,
+        "t": 4,
+        "kind": "sys",
+        "msg": "<b>刑警（刑）</b> 激活（车站）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 22,
+        "t": 4,
+        "kind": "sys",
+        "msg": "刑警（刑） 移动 车站 → 大拱门",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 23,
+        "t": 4,
+        "kind": "sys",
+        "msg": "刑警（刑） 明置（搜查）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 24,
+        "t": 4,
+        "kind": "sys",
+        "msg": "马仔（仔B） 明置（被搜出）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 25,
+        "t": 4,
+        "kind": "sys",
+        "msg": "杀手（杀） 明置（被搜出）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 26,
+        "t": 4,
+        "kind": "rule",
+        "msg": "搜出 马仔（仔B）、杀手（杀） —— 可用<b>附赠动作</b>对其中一名角色进行攻击或制伏",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 27,
+        "t": 4,
+        "kind": "sys",
+        "msg": "<b>刑警（刑）</b> 追击 马仔（仔B）（手枪）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 28,
+        "t": 4,
+        "kind": "sys",
+        "msg": "马仔（仔B） 被 <b>手枪</b> 击中：<u>2 点枪弹伤害</u>（中致命）",
+        "day": 1,
+        "slot": "夜·警",
+        "src": {
+          "camp": "police",
+          "id": "c8"
+        },
+        "tail": "　<u>−2 生命值</u>"
+      },
+      {
+        "n": 29,
+        "t": 4,
+        "kind": "rule",
+        "msg": "马仔（仔B） 生命归零 → <b>昏迷</b>（💫 3 次回合开始后，以 1 生命值醒来；被补刀依然会死亡）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 30,
+        "t": 4,
+        "kind": "sys",
+        "msg": "马仔（仔B） 所持的物品掉落在地：弹簧刀（位于 大拱门）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 31,
+        "t": 4,
+        "kind": "rule",
+        "msg": "马仔（仔B） 追加 <b>濒死</b>（🩸 3 次回合开始后，死亡；被补刀则死亡；被急救或治疗则停摆）",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 32,
+        "t": 4,
+        "kind": "sys",
+        "msg": "旅馆熄灯（坡顶）：无人明置，监视中断",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 33,
+        "t": 4,
+        "kind": "sys",
+        "msg": "第 1 天结束：市长 的「受保护」失效",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 34,
+        "t": 4,
+        "kind": "sys",
+        "msg": "—— 第 1 天结束 ——",
+        "day": 1,
+        "slot": "夜·警"
+      },
+      {
+        "n": 35,
+        "t": 5,
+        "kind": "sys",
+        "msg": "🩸 马仔（仔B） 濒死倒计时 → 2",
+        "day": 2,
+        "slot": "昼·警"
+      },
+      {
+        "n": 36,
+        "t": 5,
+        "kind": "sys",
+        "msg": "— 第 2 天 昼·警 —",
+        "day": 2,
+        "slot": "昼·警"
+      },
+      {
+        "n": 37,
+        "t": 5,
+        "kind": "sys",
+        "msg": "<b>巡警（巡E）</b> 激活（大拱门）",
+        "day": 2,
+        "slot": "昼·警"
+      },
+      {
+        "n": 38,
+        "t": 5,
+        "kind": "sys",
+        "msg": "<b>巡警（巡E）</b> 攻击 <b>杀手（杀）</b>（电击枪）",
+        "day": 2,
+        "slot": "昼·警"
+      },
+      {
+        "n": 39,
+        "t": 5,
+        "kind": "sys",
+        "msg": "杀手（杀） 被 <b>电击枪</b> 击中：<u>1 点枪弹伤害</u>（低致命）",
+        "day": 2,
+        "slot": "昼·警",
+        "src": {
+          "camp": "police",
+          "id": "c6"
+        },
+        "tail": "　<u>−1 生命值</u>"
+      },
+      {
+        "n": 40,
+        "t": 5,
+        "kind": "rule",
+        "msg": "杀手（杀） <b>震慑</b>（电击枪）",
+        "day": 2,
+        "slot": "昼·警"
+      },
+      {
+        "n": 41,
+        "t": 5,
+        "kind": "sys",
+        "msg": "杀手（杀） 所持的物品掉落在地：手枪（位于 大拱门）",
+        "day": 2,
+        "slot": "昼·警"
+      },
+      {
+        "n": 42,
+        "t": 5,
+        "kind": "sys",
+        "msg": "巡警（巡E） 明置（当众动手）",
+        "day": 2,
+        "slot": "昼·警"
+      }
+    ],
+    "logN": 42,
+    "over": null,
+    "sel": "c6",
+    "act": {
+      "id": "c6",
+      "action": true,
+      "bonus": false,
+      "moves": 1,
+      "moved": 0
+    },
+    "auto": false,
+    "pending": null,
+    "pendingQ": [],
+    "chars": [
+      {
+        "id": "c1",
+        "name": "市长",
+        "roleId": "mayor",
+        "tag": "市",
+        "camp": "警方",
+        "side": "police",
+        "tier": "关键角色",
+        "role": "在**警方摄像正常工作、看得见他**的地区演讲时，支持度额外 +1（基础 +2 → +3）。其余与普通演讲完全一样。",
+        "maxHp": 8,
+        "maxHp0": 8,
+        "hp": 8,
+        "dist": "钟楼",
+        "revealed": true,
+        "dark": false,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c2",
+        "name": "巡警",
+        "roleId": "patrol",
+        "tag": "巡A",
+        "camp": "警方",
+        "side": "police",
+        "tier": "普通角色",
+        "role": "无",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "车站",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "电击枪"
+          },
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c3",
+        "name": "巡警",
+        "roleId": "patrol",
+        "tag": "巡B",
+        "camp": "警方",
+        "side": "police",
+        "tier": "普通角色",
+        "role": "无",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "车站",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "电击枪"
+          },
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c4",
+        "name": "巡警",
+        "roleId": "patrol",
+        "tag": "巡C",
+        "camp": "警方",
+        "side": "police",
+        "tier": "普通角色",
+        "role": "无",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "钟楼",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "电击枪"
+          },
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c5",
+        "name": "巡警",
+        "roleId": "patrol",
+        "tag": "巡D",
+        "camp": "警方",
+        "side": "police",
+        "tier": "普通角色",
+        "role": "无",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "石板巷",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "电击枪"
+          },
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c6",
+        "name": "巡警",
+        "roleId": "patrol",
+        "tag": "巡E",
+        "camp": "警方",
+        "side": "police",
+        "tier": "普通角色",
+        "role": "无",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "大拱门",
+        "revealed": true,
+        "dark": false,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c7",
+        "name": "巡警",
+        "roleId": "patrol",
+        "tag": "巡F",
+        "camp": "警方",
+        "side": "police",
+        "tier": "普通角色",
+        "role": "无",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "坡顶",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "电击枪"
+          },
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c8",
+        "name": "刑警",
+        "roleId": "detective",
+        "tag": "刑",
+        "camp": "警方",
+        "side": "police",
+        "tier": "高级角色",
+        "role": "搜查时若未搜出敌人，则不会明置。",
+        "maxHp": 3,
+        "maxHp0": 3,
+        "hp": 3,
+        "dist": "大拱门",
+        "revealed": true,
+        "dark": false,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "手枪"
+          },
+          {
+            "name": "手铐"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c9",
+        "name": "急救员",
+        "roleId": "paramedic",
+        "tag": "救",
+        "camp": "警方",
+        "side": "police",
+        "tier": "高级角色",
+        "role": "可以用附赠动作执行「快速急救」。",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "大拱门",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "医疗包"
+          },
+          {
+            "name": "治疗针"
+          },
+          {
+            "name": "治疗针"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c10",
+        "name": "私家侦探",
+        "roleId": "shadow",
+        "tag": "侦",
+        "camp": "警方",
+        "side": "police",
+        "tier": "高级角色",
+        "role": "可以监视**邻区**的敌人（范围从「同区」扩到「同区 ∪ 邻区」），其余**完全遵循正常监视规则**——目标仍须**明置，或已被己方监视**。",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "大拱门",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "手枪"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c11",
+        "name": "教父",
+        "roleId": "godfather",
+        "tag": "父",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "关键角色",
+        "role": "每局限 1 次：被明置时，可以立即暗置自己，随后可以立即移动一步。\n自带一把**手枪**（2 点枪弹 · 中致命），可以攻击。",
+        "maxHp": 5,
+        "maxHp0": 5,
+        "hp": 5,
+        "dist": "石板巷",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "手枪"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c12",
+        "name": "马仔",
+        "roleId": "henchman",
+        "tag": "仔A",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "普通角色",
+        "role": "（2 血、无其他装备）街面上的手。每人带一把**弹簧刀**：2 点无类型伤害、中致命、一次性——黑方唯一不靠枪的破甲手段。",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "石板巷",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "弹簧刀"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c13",
+        "name": "马仔",
+        "roleId": "henchman",
+        "tag": "仔B",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "普通角色",
+        "role": "（2 血、无其他装备）街面上的手。每人带一把**弹簧刀**：2 点无类型伤害、中致命、一次性——黑方唯一不靠枪的破甲手段。",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 0,
+        "dist": "大拱门",
+        "revealed": true,
+        "dark": false,
+        "st": {
+          "stun": false,
+          "down": true,
+          "dying": true,
+          "downN": 0,
+          "dyingN": 2,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": {
+          "camp": "police",
+          "id": "c8"
+        },
+        "hits": [
+          {
+            "by": {
+              "camp": "police",
+              "id": "c8"
+            },
+            "amount": 2,
+            "type": "枪弹",
+            "lethal": "中",
+            "item": "手枪",
+            "t": 4
+          }
+        ]
+      },
+      {
+        "id": "c14",
+        "name": "马仔",
+        "roleId": "henchman",
+        "tag": "仔C",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "普通角色",
+        "role": "（2 血、无其他装备）街面上的手。每人带一把**弹簧刀**：2 点无类型伤害、中致命、一次性——黑方唯一不靠枪的破甲手段。",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "货场",
+        "revealed": true,
+        "dark": false,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "弹簧刀"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c15",
+        "name": "杀手",
+        "roleId": "hitman",
+        "tag": "杀",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "高级角色",
+        "role": "夜间用手枪发动的攻击具有**暗袭**。",
+        "maxHp": 3,
+        "maxHp0": 3,
+        "hp": 2,
+        "dist": "大拱门",
+        "revealed": true,
+        "dark": false,
+        "st": {
+          "stun": true,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": {
+          "camp": "police",
+          "id": "c6"
+        },
+        "hits": [
+          {
+            "by": {
+              "camp": "police",
+              "id": "c6"
+            },
+            "amount": 1,
+            "type": "枪弹",
+            "lethal": "低",
+            "item": "电击枪",
+            "t": 5
+          }
+        ]
+      },
+      {
+        "id": "c16",
+        "name": "恐怖分子",
+        "roleId": "bomber",
+        "tag": "恐",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "高级角色",
+        "role": "无（纯靠物品）",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "坡顶",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "炸药"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      },
+      {
+        "id": "c17",
+        "name": "狙击手",
+        "roleId": "sniper",
+        "tag": "狙",
+        "camp": "黑方",
+        "side": "mafia",
+        "tier": "高级角色",
+        "role": "夜间用狙击步枪发动的攻击具有**暗袭**。",
+        "maxHp": 2,
+        "maxHp0": 2,
+        "hp": 2,
+        "dist": "坡顶",
+        "revealed": false,
+        "dark": true,
+        "st": {
+          "stun": false,
+          "down": false,
+          "dying": false,
+          "downN": 0,
+          "dyingN": 0,
+          "restraint": false,
+          "carriedBy": null,
+          "jailed": false,
+          "dead": false,
+          "protected": false,
+          "protSrc": null,
+          "protUntil": 0,
+          "endangered": false,
+          "bound": null
+        },
+        "equip": [],
+        "held": [
+          {
+            "name": "狙击步枪"
+          }
+        ],
+        "watch": null,
+        "cuffedBy": null,
+        "jailer": null,
+        "jailDist": null,
+        "jailN": 0,
+        "used": {},
+        "lastBy": null,
+        "hits": []
+      }
+    ],
+    "canSurrender": true
+  }
+}

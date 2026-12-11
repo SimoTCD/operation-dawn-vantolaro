@@ -1,0 +1,1365 @@
+/* 冒烟测试：不碰 DOM，只把引擎跑一遍。
+   node _构建/_test_play.js */
+const fs = require('fs'), path = require('path');
+const BASE = __dirname, ROOT = path.dirname(BASE);
+
+global.window = {};
+global.RULES = JSON.parse(fs.readFileSync(path.join(ROOT, '产出', 'rules.json'), 'utf8'));
+const cells = JSON.parse(fs.readFileSync(path.join(BASE, '_cells.json'), 'utf8'));
+const adj = JSON.parse(fs.readFileSync(path.join(BASE, '_adj.json'), 'utf8'));
+
+const ORDER = ['墓园','坡顶','石板巷','大拱门','车站','新城','烟囱区','钟楼','河湾','铁桥','货场','码头','渔市','滨海道'];
+const DENSE = {墓园:'稀疏',坡顶:'一般',石板巷:'一般',大拱门:'一般',车站:'密集',新城:'一般',烟囱区:'稀疏',钟楼:'密集',河湾:'稀疏',铁桥:'一般',货场:'稀疏',码头:'密集',渔市:'密集',滨海道:'一般'};
+const CAPB = {密集:3,一般:2,稀疏:1};
+const BLDG = {钟楼:['市政厅','邮局'],石板巷:['酒馆'],大拱门:['报社'],坡顶:['旅馆','邮局'],车站:['警察局','报社'],新城:['医院','监狱'],烟囱区:['市场'],河湾:['市场'],铁桥:['医院'],码头:['市场','旅馆'],渔市:['酒馆'],货场:['市场'],滨海道:['酒馆','旅馆'],墓园:['邮局']};
+
+function centroid(p){let A=0,cx=0,cy=0;for(let i=0;i<p.length;i++){const[x0,y0]=p[i],[x1,y1]=p[(i+1)%p.length];const f=x0*y1-x1*y0;A+=f;cx+=(x0+x1)*f;cy+=(y0+y1)*f;}A*=.5;return[cx/(6*A),cy/(6*A)];}
+const DIST = ORDER.map(k => {
+  const c = centroid(cells[k]);
+  return {id:k, dense:DENSE[k], cap:CAPB[DENSE[k]]+(BLDG[k].includes('报社')?1:0), bldg:BLDG[k], adj:adj[k], x:c[0], y:c[1], s:1};
+});
+global.DATA = {districts:DIST, order:ORDER, fullCap:DIST.reduce((a,d)=>a+d.cap,0)};
+
+eval(fs.readFileSync(path.join(BASE, '_play_engine.js'), 'utf8'));
+const E = global.window.E;
+
+let nFail = 0;
+function ok(cond, label, extra) {
+  if (cond) console.log('  ✓ ' + label);
+  else { console.log('  ✗ ' + label + (extra !== undefined ? '  → ' + extra : '')); nFail++; }
+}
+function head(t){ console.log('\n── ' + t + ' ' + '─'.repeat(Math.max(0, 52 - t.length))); }
+
+/* 让当前回合切到某一方 */
+function toTurn(pred) {
+  let g = 0;
+  while (!pred(E.curTurn()) && g++ < 60) { E.beginTurn(); E.nextTurn(); }
+  E.beginTurn();
+}
+
+/* ─── 1. 开局 ─── */
+head('开局');
+E.newGame(); E.beginTurn();
+const S = E.S;
+ok(S.chars.filter(c=>c.side==='police').length === 9, '警方 9 人', S.chars.filter(c=>c.side==='police').length);
+ok(S.chars.filter(c=>c.side==='mafia').length === 8, '黑方 8 人', S.chars.filter(c=>c.side==='mafia').length);
+ok(E.totalCap() === 30, '容量合计 30', E.totalCap());
+ok(S.support === 0, '支持度从 0 开始');
+ok(S.chars.find(c=>c.name==='市长').revealed === true, '市长开局明置');
+ok(E.curTurn().side === 'mafia' && E.curTurn().slot === -1, '第一个回合是黑方额外回合');
+ok(S.chars.find(c=>c.name==='私家侦探'&&c.side==='police').tag !== S.chars.find(c=>c.name==='私家侦探'&&c.side==='mafia').tag, '两个私家侦探自动编号不撞名');
+ok(!S.chars.some(c=>c.side==='mafia'&&['钟楼','车站','新城'].includes(c.dist)&&c.name!=='教父'), '黑方开局不在特殊建筑区');
+
+/* ─── 2. 恐吓：容量决定能喊多响 ─── */
+head('恐吓 / 容量');
+const mobK = S.chars.find(c => c.name === '杀手');   // 石板巷，容量 2
+ok(mobK.dist === '石板巷' && E.capLeft('石板巷') === 2, '杀手在石板巷（容量 2）', mobK.dist + ' ' + E.capLeft('石板巷'));
+E.startAct(mobK.id);
+let r = E.perform('恐吓', { heavy: true });
+ok(r.ok, '重度恐吓成功', r.why);
+ok(S.support === -3, '重度恐吓 −3', S.support);
+ok(E.capLeft('石板巷') === 0, '石板巷占满 2 格');
+
+E.newGame(); E.beginTurn(); const S2 = E.S;
+const mob2 = S2.chars.find(c => c.side === 'mafia' && c.dist === '烟囱区');
+E.startAct(mob2.id);
+r = E.perform('恐吓', { heavy: true });
+ok(r.ok === false, '容量 1 的区拒绝重度恐吓', r.why);
+r = E.perform('恐吓', { heavy: false });
+ok(r.ok, '轻度恐吓成功', r.why);
+ok(S2.support === -2, '轻度恐吓 −2', S2.support);
+ok(S2.chars.filter(c=>c.dist==='烟囱区'&&c.side==='mafia').every(c=>c.revealed), '本区黑方全部明置');
+ok(E.perform('恐吓', { heavy: false }).ok === false, '同一区一局只能喊一次', '应拒绝');
+
+/* ─── 3. 演讲 ─── */
+head('演讲 / 摄像 +3');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S3 = E.S;
+const mayor = S3.chars.find(c => c.name === '市长');
+E.startAct(mayor.id);
+r = E.perform('演讲', {});
+ok(r.ok, '演讲成功', r.why);
+ok(S3.support === 3, '市长在钟楼（天网）演讲 → +3', S3.support);
+ok(mayor.st.protected === true, '演讲后获「受保护」');
+ok(mayor.revealed, '演讲后明置');
+
+/* +2 的那一档：站到没有摄像头的地方去说。河湾开局没有摄像头。 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S4 = E.S, my2 = S4.chars.find(c => c.name === '市长');
+my2.dist = '河湾';
+E.startAct(my2.id); E.perform('演讲', {});
+ok(S4.support === 2, '没摄像头的地方 → +2', S4.support);
+
+/* +3 的另一条路：普通摄像 + 画面（画面由三处官方建筑里任意一处有人提供）。 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S4b = E.S, my3 = S4b.chars.find(c => c.name === '市长');
+my3.dist = '河湾';
+S4b.monitors.push({ id: 'mon1', dist: '河湾', alive: true });
+E.startAct(my3.id); E.perform('演讲', {});
+ok(S4b.support === 3, '河湾有普通摄像 → +3', S4b.support);
+
+/* ─── 4. 伤害五步（挪到河湾，避开市政厅） ─── */
+head('伤害五步');
+E.newGame(); const S5 = E.S;
+const mv = S5.chars.find(c => c.name === '市长'); mv.dist = '河湾';
+
+mv.hp = 8; mv.st.protected = false; mv.equip = [{name:'轻型防弹衣', dur:2, slot:'armor'}];
+E.damage(mv, 3, '枪弹', { lethal: '中' });
+ok(mv.hp === 7, '3 枪弹 → 甲吸 2 → 1 进生命', mv.hp);
+ok(mv.equip[0].dur === 0, '轻型甲 2 点耐久被打空', mv.equip[0].dur);
+
+mv.hp = 8; mv.st.protected = true; mv.equip = [];
+E.damage(mv, 3, '枪弹', { lethal: '中' });
+ok(mv.hp === 6, '无甲 + 受保护 −1 → 2 进生命', mv.hp);
+
+mv.hp = 8; mv.st.protected = false; mv.equip = [{name:'重型防弹衣', dur:4, slot:'armor'}];
+E.damage(mv, 3, '毒素', { lethal: '高' });
+ok(mv.hp === 5, '毒素：不减伤、不吸甲', mv.hp);
+ok(mv.equip[0].dur === 4, '毒素不耗耐久');
+
+/* 「防具挡哪些」只认数据表（v1.6.4 · H1）。把毒素临时改成「挡」，
+   引擎必须立刻改口 —— 这证明它读的是表，不是写死的 '枪弹'。 */
+mv.hp = 8; mv.equip = [{name:'重型防弹衣', dur:4, slot:'armor'}];
+E.C.damageTypes['毒素'].blockedByArmor = true;
+E.damage(mv, 3, '毒素', { lethal: '高' });
+ok(mv.hp === 8 && mv.equip[0].dur === 1, '把数据表改成「挡」→ 3 点毒素被重型甲整口吸干（证明判据在表里）',
+   `hp=${mv.hp} 甲=${mv.equip[0].dur}`);
+E.C.damageTypes['毒素'].blockedByArmor = false;
+
+mv.hp = 8; mv.equip = []; mv.dist = '钟楼';
+E.damage(mv, 3, '枪弹', { lethal: '中' });
+ok(mv.hp === 6, '市政厅：警方在钟楼 → 受保护 −1 → 2 进生命', mv.hp);
+
+/* 市政厅是「警方的地盘」，不保护闯进来的人（v1.4.2）。
+   以前黑方站在钟楼也 −1，结果警方去抓人时，电击枪不震慑、手枪打不死。 */
+const bad = S5.chars.find(c => c.side === 'mafia');
+bad.hp = 8; bad.equip = []; bad.dist = '钟楼';
+E.damage(bad, 3, '枪弹', { lethal: '中' });
+ok(bad.hp === 5, '市政厅不保护黑方：黑方在钟楼仍是 3 点全吃', bad.hp);
+ok(!E.isProtected(bad), '黑方站在钟楼不算受保护');
+
+/* 同一个状态，不叠加：已经「受保护」的人再站进钟楼，还是 −1 */
+mv.hp = 8; mv.dist = '钟楼'; mv.st.protected = true;
+E.damage(mv, 2, '枪弹', { lethal: '中' });
+ok(mv.hp === 7, '受保护不叠加：演讲 + 钟楼仍是 −1（不是 −2）', mv.hp);
+
+/* 毒素是唯一的例外 —— 暗杀要留一条能穿过保镖的路 */
+mv.hp = 8; mv.st.protected = true;
+E.damage(mv, 3, '毒素', { lethal: '高' });
+ok(mv.hp === 5, '受保护对毒素无效：3 点全吃', mv.hp);
+mv.st.protected = false;
+
+/* 高致命打空 → 死；中致命 → 昏迷 */
+mv.hp = 2; mv.dist = '河湾'; mv.st.down = false; mv.st.dead = false;
+E.damage(mv, 2, '枪弹', { lethal: '中' });
+ok(mv.hp === 0 && mv.st.down && !mv.st.dead, '中致命打到 0 → 昏迷＋濒死，不死', `${mv.hp} down=${mv.st.down} dead=${mv.st.dead}`);
+mv.hp = 2; mv.st.down = false;
+E.damage(mv, 2, '枪弹', { lethal: '高' });
+ok(mv.st.dead, '高致命打到 0 → 死亡');
+E.S.chars.find(c=>c.name==='市长').st.dead = false;   // 复位，别让斩首先结算
+
+/* ─── 补刀：0 血目标挨任何有效伤害即死（v1.5.5 实测 3） ─── */
+head('补刀：0 血目标挨打即死');
+E.newGame(); const SK = E.S;
+const skT = SK.chars.find(c => c.name === '马仔');
+skT.hp = 0; skT.st.down = true; skT.st.dying = true; skT.st.dyingN = 2;
+const skHit = E.damage(skT, 1, '无类型', { lethal: '低' });
+ok(skHit.killed && skT.st.dead, '0 血+昏迷+濒死，挨 1 点低致命近身攻击 → 补刀死亡',
+   `real=${skHit.real} killed=${skHit.killed} dead=${skT.st.dead}`);
+/* 修正后伤害归零不算命中：护甲吸干净不该触发补刀 */
+E.newGame(); const SK2 = E.S;
+const skA = SK2.chars.find(c => c.name === '马仔');
+skA.hp = 0; skA.st.down = true;
+skA.equip.push({ name: '防弹插板', slot: '护甲', dur: 5 });
+const skHit2 = E.damage(skA, 1, '枪弹', { lethal: '低' });
+ok(!skHit2.killed && !skA.st.dead, '伤害被护甲吸干净 → 不触发补刀', `real=${skHit2.real}`);
+
+/* ─── 日志编号（v1.5.5 实测 3） ─── */
+head('日志编号');
+E.newGame();
+E.S.log = []; E.S.logN = 0;
+E.blood(1);
+ok(E.S.log.every((l, i) => l.n === i + 1), '每条日志带递增编号',
+   E.S.log.map(l => l.n).join(','));
+
+/* ─── 5. 血债曲线 ─── */
+head('血债曲线');
+E.newGame(); const S6 = E.S;
+/* v1.6.2 · 支持度 += N − 4，第 7 格起恒 +3 */
+E.blood(1); ok(S6.support === -3, '1 → −3', S6.support);
+E.blood(1); ok(S6.support === -5, '2 → −2（累计 −5）', S6.support);
+E.blood(1); ok(S6.support === -6, '3 → −1（累计 −6，低谷）', S6.support);
+E.blood(1); ok(S6.support === -6, '4 → 0（麻木，累计不动）', S6.support);
+E.blood(1); ok(S6.support === -5, '5 → +1（开始反弹）', S6.support);
+E.blood(2); ok(S6.support === 0, '7 → 累计 0（账清平）', S6.support);
+E.blood(1); ok(S6.support === 3, '8 → +3（封顶，不再变化）', S6.support);
+E.blood(1); ok(S6.support === 6, '9 → 仍然 +3', S6.support);
+
+/* ─── 6. 白打三枪：被完全挡住也记血债 ─── */
+head('白打三枪（被挡住也算伤害事件）');
+E.newGame(); toTurn(t => t.slot === 1 && t.day === 1);
+const S7 = E.S;
+const m7 = S7.chars.find(c => c.name === '市长');
+const killer = S7.chars.find(c => c.name === '杀手');
+killer.dist = '钟楼'; m7.dist = '河湾'; m7.revealed = true;   // 河湾无市政厅减伤
+m7.equip = [{name:'重型防弹衣', dur:4, slot:'armor'}];
+killer.held.push({ name: '手枪' });
+killer.dist = '河湾';
+const atk = { w:'手枪', n:'手枪', dmg:2, lth:'中', type:'枪弹' };
+const hp0 = m7.hp, bd0 = S7.blood, sup0 = S7.support;
+E.startAct(killer.id);
+r = E.perform('攻击', { target: m7.id, atk });
+ok(r.ok, '杀手手枪命中市长', r.why);
+ok(m7.hp === hp0, '被重甲全吸，市长一点血没掉（4 耐久吸 2）', `${hp0}→${m7.hp} 甲${m7.equip[0] && m7.equip[0].dur}`);
+ok(S7.blood === bd0 + 1, '血债照涨 +1（「被挡住也算」）', `${bd0}→${S7.blood}`);
+ok(S7.support < sup0, '支持度跟着血债动', `${sup0}→${S7.support}`);
+
+/* ─── 7. 自爆：不取目标、不分敌我、防具不挡 ─── */
+head('自爆');
+E.newGame(); E.beginTurn(); const S8 = E.S;
+const tb = S8.chars.find(c => c.name === '恐怖分子');
+tb.dist = '河湾';
+const mate = S8.chars.filter(c => c.side==='mafia' && c.id!==tb.id && c.name!=='教父')[0];
+mate.dist='河湾'; mate.hp=2; mate.equip=[{name:'重型防弹衣',dur:4,slot:'armor'}];
+E.startAct(tb.id);
+r = E.perform('自爆', {});
+ok(r.ok, '自爆执行', r.why);
+ok(tb.st.dead, '使用者死亡');
+ok(mate.st.dead, '同伙照样吃满 4 点（防具不挡爆炸）', `hp=${mate.hp} 甲=${mate.equip[0] && mate.equip[0].dur}`);
+/* 新规则：激活途中失能／死亡 → 这次激活立即中止 */
+ok(S8.act === null, '自爆把自己炸死 → 本次激活立即中止（不留「还能移动 1 步」的空壳）',
+   S8.act && JSON.stringify(S8.act));
+
+/* 自爆炸到关键角色 → 血债 +1（v1.5.5 实测 2） */
+E.newGame(); E.beginTurn(); const S8b = E.S;
+const tb2 = S8b.chars.find(c => c.name === '恐怖分子');
+const mayor8 = S8b.chars.find(c => c.name === '市长');
+tb2.dist = '河湾'; tb2.st.protected = false; mayor8.dist = '河湾';
+const bl8 = S8b.blood;
+E.startAct(tb2.id);
+r = E.perform('自爆', {});
+/* 河湾是稀疏区（容量 1），此刻还空着 → 平民那一笔 max(1,1)=1。
+   所以这一次自爆是「关键角色 +1」＋「平民 +1」= +2。 */
+ok(S8b.blood === bl8 + 2, '自爆炸到市长（+1）＋平民（河湾空 1 格 → +1）→ 血债 +2', `${bl8}→${S8b.blood}`);
+
+/* ─── 7b. 自爆的平民账：max(1, 该区剩余的空舆论容量)（E2 · v1.6.4）─── */
+head('自爆：平民的账 = max(1, 该区剩余空容量)');
+function blastAt(dist, used) {
+  E.newGame(); E.beginTurn();
+  const Sx = E.S;
+  const bt = Sx.chars.find(c => c.name === '恐怖分子');
+  /* 把所有人挪到**另一个区**去，免得被同一次爆炸炸死、再记一笔击杀血债。
+     （不能用固定的「墓园」：测墓园那一档时，他们正好站在爆炸正中。） */
+  const away = dist === '墓园' ? '货场' : '墓园';
+  Sx.chars.forEach(x => { if (x.id !== bt.id) x.dist = away; });
+  bt.dist = dist;
+  if (used) Sx.caps[dist].p = used;
+  const empty = E.capLeft(dist);
+  const before = Sx.blood;
+  E.startAct(bt.id);
+  const res = E.perform('自爆', {});
+  return { ok: res.ok, why: res.why, empty, delta: Sx.blood - before };
+}
+let bl = blastAt('车站', 0);
+ok(bl.ok, '车站自爆执行', bl.why);
+ok(bl.empty === 4 && bl.delta === 4, '车站（密集 3 ＋ 报社 1）全空 → 平民 +4', `空=${bl.empty} Δ=${bl.delta}`);
+bl = blastAt('石板巷', 1);
+ok(bl.empty === 1 && bl.delta === 1, '石板巷被演讲占掉 1 格 → 只剩 1 格空 → 平民 +1', `空=${bl.empty} Δ=${bl.delta}`);
+bl = blastAt('墓园', 1);
+ok(bl.empty === 0 && bl.delta === 1, '墓园容量被占满（空 0 格）→ 仍按 max(1,·) 记 +1', `空=${bl.empty} Δ=${bl.delta}`);
+
+/* 反例：只打别人、自己没事，激活必须还在，否则规则就过界了 */
+E.newGame(); toTurn(t => t.side === 'police');
+const Sb = E.S;
+const polB = Sb.chars.find(c => c.side === 'police' && c.name === '刑警');
+const badB = Sb.chars.find(c => c.side === 'mafia');
+polB.dist = badB.dist; badB.revealed = true;
+E.startAct(polB.id);
+E.perform('攻击', { target: badB.id, atk: { n: '近身攻击', dmg: 1, lth: '低', type: '无类型' } });
+ok(!!E.S.act && E.S.act.id === polB.id, '打别人之后自己的激活仍然有效（不误伤）');
+
+/* ─── 8. 撤消 ─── */
+head('撤销');
+E.newGame(); E.beginTurn(); const S9 = E.S;
+const m9 = S9.chars.find(c => c.dist === '烟囱区' && c.side === 'mafia');
+E.startAct(m9.id); E.perform('恐吓', { heavy: false });
+ok(S9.support === -2, '执行后 −2');
+ok(E.undo(), '撤销成功');
+ok(E.S.support === 0, '撤销后支持度回滚', E.S.support);
+
+/* ─── 9. 制伏 / 携带 / 放下 / 囚禁（v1.5.8） ───
+   囚禁不再是「扛进囚禁地就自动关」，而是**放下那一刻的一次选择**：
+   放地上，或者囚入本区那栋属于搬运者阵营的牢。
+   三条判据：① 目标是失能的 ② 本区有牢 ③ 那处牢归搬运者这一方。 */
+head('制伏 / 携带 / 放下 / 囚禁');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S10 = E.S;
+const cop = S10.chars.find(c => c.name === '刑警');
+const vic = S10.chars.find(c => c.name === '马仔');
+cop.dist = '车站'; vic.dist = '车站'; vic.st.down = true; vic.hp = 0;
+E.startAct(cop.id);
+r = E.perform('制伏', { target: vic.id });
+ok(r.ok, '制伏一个昏迷的敌人', r.why);
+ok(vic.st.restraint, '目标被制伏');
+ok(!vic.st.jailed, '躺在警察局里、没人扛 → 不算囚禁');
+
+E.endAct(); toTurn(t => t.slot === 0 && t.day === 2);
+const S10b = E.S;
+const cop2 = S10b.chars.find(c => c.name === '刑警');
+const vic2 = S10b.chars.find(c => c.name === '马仔');
+const sup10 = S10b.support;
+E.startAct(cop2.id);
+r = E.perform('携带', { target: vic2.id });
+ok(r.ok, '携带', r.why);
+ok(!vic2.st.jailed, '扛起来本身不再自动关押（v1.5.8 的关键差异）');
+const jopt = E.jailOption(cop2, vic2);
+ok(jopt && jopt.bld === '警察局' && jopt.by === 'police' && !jopt.perm,
+   '车站给他的「囚入」选项是警察局（非永久）', JSON.stringify(jopt));
+
+r = E.putDown(cop2.id);
+ok(r.ok && !vic2.st.jailed && !vic2.st.carriedBy, '先选「放地上」→ 人躺在车站，没被关', r.why);
+
+/* 再扛一次要等下一次激活：「携带」是动作，放下不是 —— 放完这一回合就没动作了 */
+E.endAct(); toTurn(t => t.slot === 0 && t.day === 3);
+const S10j = E.S;
+const cop2j = S10j.chars.find(c => c.name === '刑警');
+const vic2j = S10j.chars.find(c => c.name === '马仔');
+const sup10j = S10j.support;
+E.startAct(cop2j.id);
+r = E.perform('携带', { target: vic2j.id });
+ok(r.ok, '下一次激活再扛起来', r.why);
+r = E.putDown(cop2j.id, '警察局');
+ok(r.ok && r.jailed === 1, '选「囚入警察局」→ 关进去了', JSON.stringify(r));
+ok(vic2j.st.jailed && !vic2j.st.dead, '警察局是临时关押（人没被淘汰）',
+   `jailed=${vic2j.st.jailed} dead=${vic2j.st.dead}`);
+ok(S10j.support > sup10j, '囚禁普通角色 → 支持度 +1', `${sup10j}→${S10j.support}`);
+ok(vic2j.hp === vic2j.maxHp, '警察局：回满血（上限不恢复）', `${vic2j.hp}/${vic2j.maxHp}`);
+ok(!E.jailOption(cop2j, vic2j), '已经在牢里的人不再提供「囚入」选项');
+
+/* 失能解除不自动出狱 */
+vic2j.st.down = false; vic2j.st.stun = false;
+ok(vic2j.st.jailed, '摆脱失能 ≠ 自动摆脱囚禁（须救援）');
+
+/* ── 提押：看守方能把囚犯重新扛起来，再送进监狱（v1.5.8） ── */
+E.endAct(); toTurn(t => t.slot === 0 && t.day === 4);
+const S10c = E.S;
+const cop3 = S10c.chars.find(c => c.name === '刑警');
+const vic3 = S10c.chars.find(c => c.name === '马仔');
+const sup10c = S10c.support;
+E.startAct(cop3.id);
+r = E.perform('携带', { target: vic3.id });
+ok(r.ok, '看守方能把自己的囚犯扛起来（提押）', r.why);
+ok(!vic3.st.jailed && vic3.st.restraint, '提押后离开牢房，但铐子还在（仍被制伏）');
+ok(S10c.support === sup10j, '提押撤回囚禁加分（防止「关→提→关」刷分）', `${sup10c}→${S10c.support}（关押前是 ${sup10j}）`);
+E.move(cop3.id, '新城');
+r = E.putDown(cop3.id, '监狱');
+ok(r.ok && r.jailed === 1, '押到新城 → 囚入监狱', JSON.stringify(r));
+ok(vic3.st.jailed && vic3.st.dead, '监狱 = 永久移出游戏（淘汰）');
+
+/* ── 阵营不合适的搬运者关不住人 ── */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const JB = E.S;
+const jCop = JB.chars.find(c => c.name === '刑警');
+const jVic = JB.chars.find(c => c.name === '马仔');
+jCop.dist = '车站'; jVic.dist = '车站';
+jVic.st.carriedBy = jCop.id; jVic.st.restraint = true; jVic.hp = 1;
+ok(!E.jailOption(jCop, jVic) || E.jailOption(jCop, jVic).by === 'police', '警方扛警方阵营的黑方 → 合法');
+/* 站着的人关不住 */
+jVic.st.restraint = false; jVic.st.carriedBy = null;
+ok(!E.jailOption(jCop, jVic), '站着的人关不住（必须失能）');
+
+/* 黑方同盟：把同伙扛进车站（警察局）不该被关起来 —— 用户点出的漏洞 */
+E.newGame(); toTurn(t => t.side === 'mafia');
+const JM = E.S;
+const mBoss = JM.chars.find(c => c.side === 'mafia' && c.tier === '教父') || JM.chars.find(c => c.side === 'mafia');
+const mGrunt = JM.chars.find(c => c.side === 'mafia' && c.tier !== '教父' && c.name !== mBoss.name);
+mBoss.dist = '车站'; mGrunt.dist = '车站';
+mGrunt.st.down = true; mGrunt.hp = 0;
+E.startAct(mBoss.id);
+r = E.perform('携带', { target: mGrunt.id });
+ok(r.ok, '黑方扛起自己的伤员', r.why);
+ok(!E.jailOption(mBoss, mGrunt), '黑方扛着同伙站在警察局 → 没有「囚入」选项');
+ok(!E.putDown(mBoss.id, '警察局').ok, '硬要「囚入警察局」会被拒绝');
+ok(!mGrunt.st.jailed, '同伙没有被关进警察局');
+
+/* 黑方在自己的窝点关警方俘虏 */
+E.newGame(); toTurn(t => t.side === 'mafia');
+const JH = E.S;
+const hBoss = JH.chars.find(c => c.side === 'mafia' && c.tier === '教父') || JH.chars.find(c => c.side === 'mafia');
+const hCop = JH.chars.find(c => c.side === 'police' && c.name === '巡警');
+hBoss.dist = JH.hideout; hCop.dist = JH.hideout;
+hCop.st.down = true; hCop.hp = 0; hCop.st.carriedBy = hBoss.id; hCop.st.restraint = true;
+const hop = E.jailOption(hBoss, hCop);
+ok(hop && hop.bld === '窝点' && hop.by === 'mafia', '窝点给黑方的「囚入」选项是窝点', JSON.stringify(hop));
+r = E.putDown(hBoss.id, '窝点');
+ok(r.ok && hCop.st.jailed && !hCop.st.dead, '在窝点把警方俘虏关进黑牢');
+/* 盟友不能在窝点用「携带」白拿劫囚 */
+const hOther = JH.chars.find(c => c.side === 'police' && c.id !== hCop.id);
+hOther.dist = JH.hideout;
+ok(!E.check(hOther, 'carry').pool.some(t => t.id === hCop.id),
+   '盟友的「携带」目标里没有自家囚犯（救人得走「救援」）');
+
+/* ── 9.4b 放下：携带者随时免费（v1.5.6） ──
+   用**盟友**做样本：扛自己人在河湾不会被囚禁，语义最干净。 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const SD = E.S;
+const copD = SD.chars.find(c => c.name === '刑警');
+const allyD = SD.chars.find(c => c.name === '巡警');
+copD.dist = '河湾'; allyD.dist = '河湾';
+E.startAct(copD.id);
+r = E.perform('携带', { target: allyD.id });
+ok(r.ok && allyD.st.carriedBy === copD.id, '先扛起来', r.why);
+ok(!allyD.st.jailed, '扛自己人不会触发囚禁');
+r = E.putDown(copD.id);
+ok(r.ok && !allyD.st.carriedBy, '放下：不需要动作、不需要附赠', r.why);
+ok(allyD.dist === copD.dist, '放下的人留在携带者所在区', allyD.dist);
+ok(E.S.act && E.S.act.action === true, '放下不退还已经花掉的激活（它不是动作，也不该退）');
+ok(!E.putDown(copD.id).ok, '身上没人时「放下」会被拒绝');
+
+/* 携带者失能 → 身上的人当场掉下（§9.4 同一张表） */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const SCd = E.S;
+const copC = SCd.chars.find(c => c.name === '刑警');
+const allyC = SCd.chars.find(c => c.name === '巡警');
+copC.dist = '河湾'; allyC.dist = '河湾';
+E.startAct(copC.id);
+E.perform('携带', { target: allyC.id });
+E.stun(copC, '测试');
+ok(!allyC.st.carriedBy, '携带者被震慑 → 被携带者自动掉下');
+ok(allyC.dist === copC.dist, '掉下的人留在携带者当时所在的区', allyC.dist);
+
+/* ─── 9.4c 盟友自己下车（v1.5.9） ───
+   规则书 §9.4：「被携带的盟友（带上来之前未失能）可在自己的回合开始时免费脱离。」
+   引擎到 v1.5.8 为止只做了「携带者放下」和「携带者失能自动掉下」，这条路是断的。 */
+head('盟友自己下车');
+E.newGame(); toTurn(t => t.side === 'police' && t.slot === 0);
+const DM = E.S;
+const dmCar = DM.chars.find(c => c.name === '刑警');
+const dmRid = DM.chars.find(c => c.name === '巡警');
+dmCar.dist = '河湾'; dmRid.dist = '河湾';
+dmRid.st.carriedBy = dmCar.id;
+ok(E.canDismount(dmRid), '被盟友扛着、自己走得动 → 允许下车');
+ok(E.dismountables('police').some(c => c.id === dmRid.id), '这一方回合开始时他是候选');
+r = E.dismount(dmRid.id);
+ok(r.ok && !dmRid.st.carriedBy, '自己下来：不花动作、不花附赠', r.why);
+ok(dmRid.dist === dmCar.dist, '落在携带者当时所在的区', dmRid.dist);
+ok(!E.S.pending, '没有别的人等着下车 → 提示清空');
+
+/* 走不了的人不给候选 */
+dmRid.st.carriedBy = dmCar.id;
+ok(E.canDismount(dmRid), '复位：又能下车了');
+dmRid.st.stun = true;
+ok(!E.canDismount(dmRid), '被震慑 → 不能自己下车');
+dmRid.st.stun = false; dmRid.st.down = true; dmRid.hp = 0;
+ok(!E.canDismount(dmRid), '昏迷 → 不能自己下车');
+dmRid.st.down = false; dmRid.hp = dmRid.maxHp;
+dmRid.st.restraint = true;
+ok(!E.canDismount(dmRid), '被制伏（铐着）→ 不能自己下车');
+dmRid.st.restraint = false;
+dmRid.st.carriedBy = null;
+
+/* 被敌人扛着的人不算「下车」—— 那叫逃跑，得靠救援或对方放走 */
+E.newGame();
+const DE = E.S;
+const deCop = DE.chars.find(c => c.side === 'police' && c.name === '刑警');
+const deVic = DE.chars.find(c => c.side === 'mafia' && c.name === '马仔');
+deCop.dist = '河湾'; deVic.dist = '河湾';
+deVic.st.carriedBy = deCop.id; deVic.st.restraint = true;
+ok(!E.canDismount(deVic), '被敌人扛着的人不能「自己下车」');
+
+/* 回合开始时挂一条提示 */
+E.newGame(); toTurn(t => t.side === 'police');
+const DP = E.S;
+const dpCar = DP.chars.find(c => c.name === '刑警');
+const dpRid = DP.chars.find(c => c.name === '巡警');
+dpRid.dist = dpCar.dist; dpRid.st.carriedBy = dpCar.id;
+E.beginTurn();
+ok(E.S.pending && E.S.pending.type === 'dismount', '回合开始：有可下车的人就挂一条提示');
+
+/* 在囚禁地昏迷不再当场关押（自动囚禁已取消） */
+E.newGame(); E.beginTurn();
+const S13j = E.S;
+const copB = S13j.chars.find(c => c.name === '刑警');
+const mAF3 = S13j.chars.find(c => c.side === 'mafia' && c.name === '马仔');
+copB.dist = '车站'; mAF3.dist = '车站';
+mAF3.st.carriedBy = copB.id; mAF3.hp = 1;
+E.downed(mAF3);
+ok(!mAF3.st.jailed, '在警察局里被打晕 → 不自动关押（要有人放下时选「囚入」）');
+
+/* 进入特殊建筑不再明置（v1.5.8：没有「进入即明置」了） */
+E.newGame(); E.beginTurn();
+const BR = E.S;
+const brCop = BR.chars.find(c => c.side === 'police' && c.name !== '市长');
+brCop.dist = '石板巷'; brCop.revealed = false; brCop.dark = true;
+E.startAct(brCop.id); E.move(brCop.id, '车站');
+ok(!brCop.revealed, '走进车站（警察局）不再自动明置');
+
+/* 血债到 3 立刻挂起举报（v1.5.5 实测 6） */
+E.newGame();
+E.blood(3);
+ok(E.S.pending && E.S.pending.type === 'report', '血债到 3 → 立即挂起民众举报（不等移动）');
+
+/* ─── 9.5 死亡不是状态 ─── */
+head('死亡清空状态');
+const dy = E.S.chars.find(c => c.name === '杀手' && !c.st.dead && c.side === 'mafia') || E.S.chars.find(c => !c.st.dead);
+dy.st.stun = true; dy.st.restraint = true; dy.st.jailed = true; dy.st.protected = true;
+const jailBefore = E.S.jail.length;
+E.kill(dy, '测试');
+ok(dy.st.dead === true, '人物死亡');
+ok(!dy.st.stun && !dy.st.restraint && !dy.st.jailed && !dy.st.protected,
+   '死亡后身上不挂任何别的状态', JSON.stringify(dy.st));
+ok(!E.S.jail.some(j => j.id === dy.id) && E.S.jail.length <= jailBefore, '囚笼登记里不再有他');
+
+/* ─── 9.6 开局 set ─── */
+head('开局 set');
+const SETS = JSON.parse(fs.readFileSync(path.join(BASE, '_sets.json'), 'utf8'));
+const RBY = Object.fromEntries(RULES.roles.map(r => [r['名称'], r]));
+const setPts = list => list.reduce((a, [n, c]) => {
+  const r = RBY[n];
+  if (!r || r['层级'] === '关键角色') return a;
+  if (r['层级'] === '普通角色') return a + Math.max(0, c - 3);   // 免费 3 枚
+  return a + parseInt(r['费用'], 10) * c;
+}, 0);
+const SPECIAL_D = new Set(['钟楼', '车站', '新城']);
+let setBad = [];
+for (const side of ['police', 'mafia']) {
+  SETS[side].forEach(s => {
+    const own = side === 'police' ? s.police : s.mafia;
+    const list = [...(s.police || []), ...(s.mafia || [])];
+    if (setPts(list) !== 10) setBad.push(s.name + ' 点数 ' + setPts(list));
+    if (list.filter(([n]) => RBY[n]['阵营'] === '中立').length > 1) setBad.push(s.name + ' 中立 >1');
+    list.forEach(([n, c]) => {
+      if ((s.start[n] || []).length !== c) setBad.push(s.name + ' ' + n + ' 起点数不符');
+      (s.start[n] || []).forEach(d => {
+        if (!DIST.some(x => x.id === d)) setBad.push(s.name + ' 区不存在 ' + d);
+        if (side === 'mafia' && n !== '教父' && SPECIAL_D.has(d)) setBad.push(s.name + ' 黑方在特殊区 ' + d);
+      });
+    });
+    // 市长开局必须在市政厅（钟楼）——这是硬约束，不是每套的偏好
+    if (side === 'police' && (s.start['市长'] || [])[0] !== '钟楼') {
+      setBad.push(s.name + ' 市长不在钟楼（' + (s.start['市长'] || []).join('/') + '）');
+    }
+    if (side === 'mafia') {
+      if (SPECIAL_D.has(s.hideout) || !DIST.some(x => x.id === s.hideout)) setBad.push(s.name + ' 窝点非法');
+      if ((s.start['教父'] || [])[0] !== s.hideout) setBad.push(s.name + ' 教父不在窝点');
+    }
+  });
+}
+ok(setBad.length === 0, `${SETS.police.length + SETS.mafia.length} 套开局 set 全部合法`, setBad.join('；'));
+const ps = SETS.police[0], ms = SETS.mafia[0];
+E.newGame({ police: ps.police, mafia: ms.mafia,
+  start: Object.assign({}, ps.start, ms.start), hideout: ms.hideout });
+ok(E.S.hideout === ms.hideout, 'set 改写了窝点', E.S.hideout);
+const godfather = E.S.chars.find(c => c.name === '教父');
+ok(godfather && godfather.dist === ms.hideout, '教父从 set 指定的窝点开局', godfather && godfather.dist);
+const detective = E.S.chars.find(c => c.name === '私家侦探' && c.side === 'police');
+ok(detective && detective.dist === ps.start['私家侦探'][0], 'set 改写了角色起始区', detective && detective.dist);
+ok(E.S.chars.filter(c => c.name === '马仔').length === 3, 'set 的构筑份数生效');
+
+/* ─── 9.7 休养例外 / 监视断开 / 狙击选项 ─── */
+head('休养例外与监视');
+E.newGame(); toTurn(t => t.side === 'police');
+const stunCop = E.S.chars.find(c => c.side === 'police' && c.name === '巡警');
+stunCop.st.stun = true; stunCop.hp = stunCop.maxHp - 1;
+ok(E.canRest(stunCop) === true, '被震慑的角色可以被选来休养');
+const hpBefore = stunCop.hp;
+E.rest(stunCop.id);
+ok(!stunCop.st.stun && stunCop.hp === hpBefore + 1, '休养解除了震慑并回了 1 血');
+
+const cuffCop = E.S.chars.find(c => c.side === 'police' && c.name === '刑警');
+cuffCop.st.restraint = true;
+ok(E.canRest(cuffCop) === false, '被制伏（尚未入狱）不能休养');
+cuffCop.st.restraint = false; cuffCop.st.jailed = true; cuffCop.jailDist = '车站';
+ok(E.canRest(cuffCop) === true, '被囚禁在警察局可以休养');
+
+E.newGame(); E.beginTurn();
+const prey = E.S.chars.find(c => c.name === '马仔');
+const watcher = E.S.chars.find(c => c.name === '刑警');
+watcher.watch = prey.id; prey.watch = watcher.id;
+E.kill(prey, '测试');
+ok(watcher.watch === null, '目标死亡 → 监视者跟丢');
+ok(prey.watch === null, '死者不再监视别人');
+
+/* 失能立即断监视（v1.5.5 实测 1）：昏迷 / 震慑 / 被制伏 / 被携带 */
+E.newGame(); E.beginTurn();
+const wP = E.S.chars.find(c => c.name === '刑警');
+const tP = E.S.chars.find(c => c.name === '马仔');
+wP.watch = tP.id;
+E.downed(wP);
+ok(wP.watch === null, '监视者昏迷 → 立即断监视');
+ok(!E.seenBy(tP, 'police') || tP.revealed, '断监视后目标不再被警方看见（明置除外）');
+wP.st.down = false; wP.watch = tP.id;
+E.stun(wP, '测试');
+ok(wP.watch === null, '监视者被震慑 → 立即断监视');
+
+const ms1 = SETS.mafia[0];
+E.newGame({ police: ps.police, mafia: ms1.mafia,
+  start: Object.assign({}, ps.start, ms1.start), hideout: ms1.hideout });
+const sniper = E.S.chars.find(c => c.name === '狙击手');
+const sniperOpts = (E.check(sniper, '攻击').opts || []).filter(o => o.n === '狙击步枪');
+ok(sniperOpts.length === 1 && sniperOpts[0].sniper === true,
+   '狙击步枪在选武器里只有一条，且走狙击流程', JSON.stringify(sniperOpts.map(o => o.n)));
+
+/* ─── 9.7 谈判 ─── */
+head('谈判（目标须明置）');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S12 = E.S;
+const neg = S12.chars.find(c => c.name === '谈判专家');
+const mob0 = S12.chars.find(c => c.name === '马仔');
+neg.dist = '石板巷'; mob0.dist = '石板巷';
+const copAny = S12.chars.find(c => c.name === '巡警');
+copAny.dist = '石板巷';
+mob0.revealed = false; mob0.dark = true;
+ok(E.check(neg, '谈判').ok === false, '目标暗置 → 不能谈判', E.check(neg, '谈判').why);
+ok(E.check(copAny, '谈判').ok === false, '非谈判专家不能谈判', E.check(copAny, '谈判').why);
+mob0.revealed = true; mob0.dark = false;
+ok(mob0.hp === mob0.maxHp && !mob0.st.stun && !mob0.st.down, '目标站着、没被震慑', `${mob0.hp}/${mob0.maxHp}`);
+ok(E.check(neg, '谈判').ok === true, '目标明置 → 可以谈判（不需失能、不需束具）');
+ok(!neg.held.some(h => h.name === '手铐' || h.name === '绳索'), '谈判专家身上确实没有束具');
+E.startAct(neg.id);
+r = E.perform('谈判', { target: mob0.id });
+ok(r.ok, '谈判成功', r.why);
+ok(mob0.st.restraint === true, '目标被制伏');
+ok(neg.revealed === true, '谈判专家同时明置自己');
+E.endAct();
+
+/* ─── 9.8 经手物品：递交 / 拿取 / 销毁 ─── */
+head('经手物品：递交 / 拿取 / 销毁');
+/* endAct() 会推进回合，而这里要连着试好几个附赠入口 ——
+   所以直接开一个激活壳子，不牵动回合表。 */
+const openAct = (id) => { E.S.act = { id, action: false, bonus: false, moves: E.C.movePerActivation, moved: 0 }; };
+
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S13 = E.S;
+const pA = S13.chars.filter(c => c.name === '巡警')[0];   // 电击枪 + 手铐
+const pB = S13.chars.filter(c => c.name === '刑警')[0];   // 手枪 + 手铐
+pA.dist = '车站'; pB.dist = '车站';
+const foe = S13.chars.find(c => c.name === '马仔');
+foe.dist = '车站';
+
+/* 递交
+   3 件上限**只数非一次性物品**（§6.9.2，v1.6.0 起真的按这句算了）：
+   刑警自带手枪＋手铐＝2 件非一次性，再收一副手铐正好第 3 件，
+   收第 4 件非一次性才该失败 —— 而电击枪（一次性）怎么塞都放得下。 */
+openAct(pA.id);
+r = E.bonus('giveitem', { target: foe.id, items: [pA.held[0].name] });
+ok(r.ok === false, '递交：不能塞给醒着的敌人', r.why);
+r = E.bonus('giveitem', { target: pB.id, items: [pA.held[0].name] });      // 电击枪
+ok(r.ok, '递交：交给自己人', r.why);
+ok(E.heldCount(pB) === 2 && pB.held.length === 3,
+   '一次性物品收下了，但不占 3 件上限', `非一次性=${E.heldCount(pB)} 总共=${pB.held.length}`);
+r = E.bonus('giveitem', { target: pB.id, items: [pA.held[0].name] });
+ok(r.ok === false, '一次激活只能用 1 个附赠动作', r.why);
+openAct(pA.id);
+r = E.bonus('giveitem', { target: pB.id, items: [pA.held[0].name] });      // 手铐
+ok(r.ok, '递交：第 3 件非一次性还放得下', r.why);
+pA.held = [{ name: '望远镜' }];
+openAct(pA.id);
+r = E.bonus('giveitem', { target: pB.id, items: ['望远镜'] });
+ok(r.ok === false, '递交：第 4 件非一次性塞不进去', r.why);
+const lastNm = '望远镜';
+r = E.bonus('giveitem', { target: null, items: [lastNm] });
+ok(r.ok, '递交：可以放在地上', r.why);
+ok(S13.ground.length === 1 && S13.ground[0].dist === '车站' && S13.ground[0].name === lastNm,
+   '地上的物品有位置也有名字', JSON.stringify(S13.ground));
+
+/* 递交（v1.6.8）：一次附赠动作里，每件东西可以有**自己的去向**。
+   界面上的箭头就是这件事：一件给甲、一件给乙、一件丢地上。 */
+const pC = S13.chars.filter(c => c.name === '巡警')[1];
+pC.dist = '车站';
+pA.held = [{ name: '绷带' }, { name: '绳索' }, { name: '望远镜' }];
+pB.held = [{ name: '手枪' }];
+pC.held = [{ name: '手铐' }];
+S13.ground.length = 0;
+openAct(pA.id);
+r = E.bonus('giveitem', { picks: [
+  { k: 'held', i: 0, to: pB.id },
+  { k: 'held', i: 1, to: pC.id },
+  { k: 'held', i: 2, to: null },
+] });
+ok(r.ok, '递交：一次动作、三件三个去向', r.why);
+ok(pB.held.some(h => h.name === '绷带'), '第一件给了甲');
+ok(pC.held.some(h => h.name === '绳索'), '第二件给了乙');
+ok(S13.ground.length === 1 && S13.ground[0].name === '望远镜' && S13.ground[0].dist === '车站',
+   '第三件落在本区地上', JSON.stringify(S13.ground));
+
+/* 收件人满了要在选择阶段就挡住（界面会弹「放不下」，引擎是第二道） */
+pB.held = [{ name: '手枪' }, { name: '手铐' }, { name: '望远镜' }];
+pA.held = [{ name: '望远镜' }];
+openAct(pA.id);
+r = E.bonus('giveitem', { picks: [{ k: 'held', i: 0, to: pB.id }] });
+ok(r.ok === false, '递交：收件人非一次性已满 → 拒绝', r.why);
+ok(pA.held.length === 1, '被拒绝时东西还在原主手上');
+
+/* 拿取：从同伴抽屉里拿**指定的那一件**（v1.6.7 之前会拿到自己同下标那件） */
+pB.held = [{ name: '治疗针' }, { name: '望远镜' }];
+pA.held = [];
+openAct(pA.id);
+r = E.bonus('takeitem', { picks: [{ k: 'char', id: pB.id, i: 1 }] });
+ok(r.ok, '拿取：从同伴身上拿', r.why);
+ok(pA.held.length === 1 && pA.held[0].name === '望远镜', '拿到的是第 2 件（望远镜）', pA.held.map(h => h.name).join('、'));
+ok(pB.held.length === 1 && pB.held[0].name === '治疗针', '同伴留下的正是第 1 件');
+
+/* 拿取：只有本区、只有己方或已失能者 */
+foe.held = [{ name: '手枪' }];
+openAct(pA.id);
+r = E.bonus('takeitem', { picks: [{ k: 'char', id: foe.id, i: 0 }] });
+ok(r.ok === false, '拿取：醒着的敌人掏不到', r.why);
+foe.st.down = true; foe.hp = 0;
+r = E.bonus('takeitem', { picks: [{ k: 'char', id: foe.id, i: 0 }] });
+ok(r.ok, '拿取：从失能敌人身上拿走', r.why);
+ok(pA.held.some(h => h.name === '手枪'), '手枪到了自己手上');
+r = E.bonus('takeitem', { picks: [{ k: 'ground', i: 0 }] });
+ok(r.ok === false, '一个附赠动作已经用掉了', r.why);
+
+pB.dist = '新城';
+openAct(pB.id);
+r = E.bonus('takeitem', { picks: [{ k: 'ground', i: 0 }] });
+ok(r.ok === false, '拿取：邻区地上的东西捡不到', r.why);
+pB.dist = '车站'; pB.held = [{ name: '手枪' }];
+openAct(pB.id);
+r = E.bonus('takeitem', { picks: [{ k: 'ground', i: 0 }] });
+ok(r.ok, '拿取：本区地上的东西可以捡', r.why);
+ok(!S13.ground.length && pB.held.some(h => h.name === lastNm), '捡起来之后地上就没了', lastNm);
+
+/* 销毁：地上与手上，非法物品 +1 支持度 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S14 = E.S;
+const qA = S14.chars.filter(c => c.name === '巡警')[0];
+qA.dist = '车站';
+S14.ground.push({ dist: '车站', name: '毒针' });     // 非法值 1
+S14.ground.push({ dist: '车站', name: '手铐' });
+const supD = S14.support;
+openAct(qA.id);
+r = E.bonus('destroyitem', { picks: [{ k: 'ground', i: 0 }, { k: 'ground', i: 1 }] });
+ok(r.ok, '销毁：一次销毁地上两件', r.why);
+ok(!S14.ground.length, '地上的两件都没了');
+ok(S14.support === supD + 1, '警方销毁非法物品 → 支持度 +1', `${supD}→${S14.support}`);
+
+/* 黑方销毁非法物品：清理归清理，不给警方送分（v1.5.3 收窄） */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+const S14b = E.S;
+const dB = S14b.chars.filter(c => c.side === 'mafia')[0];
+dB.dist = '车站';
+S14b.ground.push({ dist: '车站', name: '毒针' });     // 非法值 1
+const supM = S14b.support;
+openAct(dB.id);
+r = E.bonus('destroyitem', { picks: [{ k: 'ground', i: 0 }] });
+ok(r.ok, '黑方也能销毁非法物品', r.why);
+ok(S14b.support === supM, '黑方销毁非法物品 → 警方支持度不变', `${supM}→${S14b.support}`);
+ok(S14b.log.some(l => /黑方销毁，警方支持度不变/.test(l.msg || '')), '日志里写明黑方销毁不加分');
+
+/* 追击制伏必须查目标失能（v1.5.5 实测 9） */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const SC = E.S;
+const chaser = SC.chars.find(c => c.name === '巡警');
+const quarry = SC.chars.find(c => c.side === 'mafia' && !c.st.jailed);
+chaser.dist = '车站'; quarry.dist = '车站'; quarry.hp = quarry.maxHp; quarry.st.down = false; quarry.st.stun = false;
+openAct(chaser.id);
+r = E.bonus('chase', { target: quarry.id, mode: 'subdue' });
+ok(r.ok === false && /失能/.test(r.why || ''), '追击不能制伏清醒目标', r.why);
+quarry.st.stun = true;
+r = E.bonus('chase', { target: quarry.id, mode: 'subdue' });
+ok(r.ok && quarry.st.restraint, '目标被震慑 → 追击制伏成功', r.why);
+
+/* ─── 9.9 掉落 ─── */
+head('掉落：失能撒手，死亡全掉');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S15 = E.S;
+const hitman = S15.chars.find(c => c.name === '杀手');
+hitman.dist = '货场';
+ok(hitman.held.some(h => h.name === '手枪'), '杀手开局带着手枪', JSON.stringify(hitman.held));
+E.stun(hitman, '测试');
+ok(hitman.held.length === 0, '被震慑 → 手上空了');
+ok(S15.ground.some(g => g.dist === '货场' && g.name === '手枪'), '手枪掉在货场地上',
+   JSON.stringify(S15.ground));
+
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S16 = E.S;
+const dick = S16.chars.filter(c => c.name === '刑警')[0];
+dick.dist = '车站';
+dick.equip.push({ name: '轻型防弹衣', dur: 2 });
+E.kill(dick, '测试');
+ok(dick.held.length === 0 && dick.equip.length === 0, '死亡 → 手上与身上都清空');
+ok(S16.ground.filter(g => g.dist === '车站').length === 3, '三件（手枪／手铐／防弹衣）都掉在车站',
+   JSON.stringify(S16.ground.map(g => g.name)));
+
+/* ─── 9.10 天网只给警方 ─── */
+head('天网：只服务警方');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const S17 = E.S;
+const copS = S17.chars.filter(c => c.name === '巡警')[0];
+const mobS = S17.chars.find(c => c.name === '马仔');
+copS.dist = '车站'; mobS.dist = '车站';
+copS.revealed = false; mobS.revealed = false;
+ok(E.seenBy(mobS, 'police') === true, '警察在警察局看得见马仔（天网）');
+ok(E.seenBy(copS, 'mafia') === false, '马仔站在警察局里看不见警察（天网只给警方）');
+
+/* ─── 9.11 制伏与束具 ─── */
+head('制伏 / 束具');
+E.newGame(); toTurn(t => t.side === 'mafia');
+const S18 = E.S;
+const cuffer = S18.chars.find(c => c.name === '绑匪');
+const copV = S18.chars.filter(c => c.name === '巡警')[0];
+cuffer.dist = '货场'; copV.dist = '货场'; copV.st.stun = true; copV.revealed = true;
+ok(cuffer.held.filter(h => h.name === '绳索').length === 2, '绑匪开局带 2 根绳',
+   JSON.stringify(cuffer.held));
+const ckBind = E.check(cuffer, '制伏');
+ok(ckBind.ok && ckBind.tools.length === 1 && ckBind.tools[0] === '绳索', '制伏可用，束具只有绳索一种');
+E.startAct(cuffer.id);
+r = E.perform('制伏', { target: copV.id });
+ok(r.ok, '制伏成功', r.why);
+ok(copV.st.restraint && copV.st.bound && copV.st.bound.name === '绳索', '绳铐在了巡警身上',
+   JSON.stringify(copV.st.bound));
+ok(cuffer.held.filter(h => h.name === '绳索').length === 1, '绑匪手上少了一根');
+ok(!copV.st.bound || copV.held.every(h => h.name !== '绳索'), '被铐者身上没有多出物品（束具不是装备）');
+
+const mobNoBind = S18.chars.filter(c => c.name === '马仔')[0];
+mobNoBind.dist = '货场';
+ok(E.check(mobNoBind, '制伏').ok === false, '没有束具的人不能制伏', E.check(mobNoBind, '制伏').why);
+
+/* 开铐 → 束具掉地 */
+E.endAct();
+E.newGame(); toTurn(t => t.side === 'mafia');
+const S19 = E.S;
+const cuff2 = S19.chars.find(c => c.name === '绑匪');
+const victim2 = S19.chars.filter(c => c.name === '巡警')[0];
+const rescuer = S19.chars.filter(c => c.name === '刑警')[0];
+cuff2.dist = '货场'; victim2.dist = '货场'; rescuer.dist = '货场';
+victim2.st.down = true; victim2.hp = 0; victim2.revealed = true;
+E.startAct(cuff2.id);
+E.perform('制伏', { target: victim2.id });
+E.endAct();
+toTurn(t => t.side === 'police');
+E.startAct(rescuer.id);
+r = E.perform('救援', {});
+ok(r.ok, '开铐', r.why);
+ok(!victim2.st.restraint, '被制伏解除');
+ok(S19.ground.some(g => g.dist === '货场' && g.name === '绳索'), '绳掉在货场地上',
+   JSON.stringify(S19.ground.map(g => g.name)));
+E.endAct();
+
+/* 死亡 → 束具掉地 */
+E.newGame(); toTurn(t => t.side === 'mafia');
+const S20 = E.S;
+const cuff3 = S20.chars.find(c => c.name === '绑匪');
+const victim3 = S20.chars.filter(c => c.name === '巡警')[0];
+cuff3.dist = '坡顶'; victim3.dist = '坡顶';
+victim3.st.down = true; victim3.hp = 0; victim3.revealed = true;
+E.startAct(cuff3.id);
+E.perform('制伏', { target: victim3.id });
+E.kill(victim3, '测试');
+ok(S20.ground.some(g => g.dist === '坡顶' && g.name === '绳索'), '被铐者死亡 → 绳掉在坡顶',
+   JSON.stringify(S20.ground.map(g => g.name)));
+ok(victim3.st.bound === null, '死者身上不再挂着束具');
+
+/* ─── 9.12 弹簧刀 ─── */
+head('弹簧刀（马仔）');
+E.newGame(); toTurn(t => t.side === 'mafia');
+const S21 = E.S;
+const blade = S21.chars.find(c => c.name === '马仔' && c.side === 'mafia');
+ok(blade.held.some(h => h.name === '弹簧刀'), '马仔自带弹簧刀', JSON.stringify(blade.held.map(h => h.name)));
+const kOpts = (E.check(blade, '攻击').opts || []).filter(o => o.w === '弹簧刀');
+ok(kOpts.length === 1 && kOpts[0].dmg === 2 && kOpts[0].type === '无类型' && kOpts[0].lth === '中',
+   '弹簧刀：2 点无类型 · 中致命', JSON.stringify(kOpts[0]));
+const armored = S21.chars.filter(c => c.name === '巡警')[0];
+armored.dist = blade.dist; armored.revealed = true;
+armored.equip.push({ name: '轻型防弹衣', dur: 2, slot: 'armor' });
+armored.maxHp = 3; armored.hp = 3;
+E.startAct(blade.id);
+r = E.perform('攻击', { target: armored.id, atk: { n: '弹簧刀', w: '弹簧刀', dmg: 2, type: '无类型', lth: '中', consume: true } });
+ok(r.ok, '用弹簧刀攻击', r.why);
+ok(armored.hp === 1 && armored.equip[0].dur === 2, '枪弹防具挡不住刀（无类型绕过防具）',
+   `hp=${armored.hp} dur=${armored.equip[0].dur}`);
+ok(!blade.held.some(h => h.name === '弹簧刀'), '用掉就消失（消耗品不留在地上）');
+
+/* ─── 9.13 教父配枪 ─── */
+head('教父自带手枪');
+E.newGame(); toTurn(t => t.side === 'mafia');
+const S22 = E.S;
+const god = S22.chars.find(c => c.name === '教父');
+ok(god.held.some(h => h.name === '手枪'), '教父带着手枪', JSON.stringify(god.held.map(h => h.name)));
+const godOpts = (E.check(god, '攻击').opts || []).map(o => o.w);
+ok(godOpts.indexOf('手枪') >= 0, '教父的攻击选项里有手枪', JSON.stringify(godOpts));
+ok(S22.chars.find(c => c.name === '市长').held.length === 0, '市长不带任何装备');
+
+/* ─── 9.14 昼夜序列 ─── */
+/* 地图的夜色完全由 curTurn().phase 决定（界面不存自己的「白天/夜晚」）。
+   所以这里只要保证：开局那一回合是夜，之后严格 昼昼 夜夜 地走。
+   这条挂了，地图会在不该变色的时候变色 —— 而那种错没人会去看日志。 */
+head('昼夜序列（地图夜色的唯一数据源）');
+E.newGame();
+const phases = [E.curTurn().phase];
+for (let i = 0; i < 4; i++) { E.beginTurn(); E.nextTurn(); phases.push(E.curTurn().phase); }
+ok(phases.join('') === '夜昼昼夜夜', '额外回合是夜，之后 昼·警 → 昼·黑 → 夜·黑 → 夜·警',
+   phases.join(' '));
+
+/* ─── 9.15 安装监控的 id ─── */
+/* 改名的意义不只是「好看」：id 一旦被旧名引用，就会在某个 case 上静默失配。
+   所以除了「新 id 能通」，还要断言「旧 id 已经真的不认了」。 */
+head('安装监控（setmonitor）');
+E.newGame(); toTurn(t => t.side === 'police');
+const copCam = E.S.chars.find(c => c.side === 'police');
+copCam.dist = '河湾';                       // 河湾没有天网，装得进去
+const ckCam = E.check(copCam, 'setmonitor');
+ok(ckCam.ok, 'setmonitor 是已知动作（走到了它的检查分支）', ckCam.ok ? 'ok' : ckCam.why);
+ok(!E.check(copCam, 'setcam').ok, '旧 id setcam 已经不认了');
+
+/* ─── 9.16 倒计时：两条表都在每回合开始走 ─── */
+/* 这条以前是「昏迷只在自己方回合走、濒死只在携带者回合走」——
+   结果是「躺在地上的濒死者永远不死」。规则改成每回合都走，与谁抬着他无关。 */
+head('倒计时（躺在街上也走）');
+E.newGame(); toTurn(t => t.side === 'mafia');
+const Sv = E.S;
+const vic16 = Sv.chars.find(c => c.side === 'mafia' && c.dist === '烟囱区');
+vic16.hp = 1;
+E.damage(vic16, 3, '枪弹', { lethal: '中' });
+ok(vic16.st.dying && vic16.st.dyingN === 3, '中致命打空 → 昏迷＋濒死，3 格', vic16.st.dyingN);
+ok(!vic16.st.carriedBy, '他躺在地上，没人抬');
+E.nextTurn();
+ok(!vic16.st.dead && vic16.st.dyingN === 2, '过了一个回合 3 → 2（没人抬也在流血）', vic16.st.dyingN);
+E.nextTurn(); E.nextTurn();
+ok(vic16.st.dead, '3 格走完 → 死亡', vic16.st.dead);
+
+head('昏迷：3 格后自己醒');
+E.newGame(); toTurn(t => t.side === 'mafia');
+const Sw = E.S;
+const ko16 = Sw.chars.find(c => c.side === 'mafia' && c.dist === '烟囱区');
+ko16.hp = 1;
+E.damage(ko16, 3, '枪弹', { lethal: '低' });
+ok(ko16.st.down && !ko16.st.dying, '低致命 → 只是昏迷，没有濒死');
+E.nextTurn(); E.nextTurn();
+ok(ko16.st.down && ko16.st.downN === 1, '走了两格，还剩 1', ko16.st.downN);
+E.nextTurn();
+ok(!ko16.st.down && ko16.hp === 1, '3 格走完自己醒，回 1 点血', ko16.hp);
+
+/* ─── 9.17 戒备：受保护一整轮 ─── */
+head('戒备（alert）');
+E.newGame(); toTurn(t => t.slot === 2 && t.day === 1);        // 第一天 夜·黑
+const Sa = E.S;
+const mf17 = Sa.chars.find(c => c.side === 'mafia' && c.dist !== Sa.hideout);
+E.startAct(mf17.id);
+let rAlert = E.check(mf17, 'alert');
+ok(rAlert.ok, '戒备可用', rAlert.why);
+rAlert = E.perform('alert', {});
+ok(rAlert.ok && mf17.st.protected, '戒备 → 拿到「受保护」');
+ok(mf17.st.protUntil === E.S.turn + 4, '到期点＝4 个回合之后', mf17.st.protUntil);
+ok(E.isProtected(mf17), 'isProtected 认这一份');
+E.endDay();
+ok(mf17.st.protected, '「天结束」不会抹掉戒备那份（它要到第二天的同一回合）');
+toTurn(t => t.slot === 2 && t.day === 2);
+ok(!mf17.st.protected, '第二天夜·黑开始 → 保护到期');
+
+/* ─── 9.18 危险：受保护的镜像 ─── */
+head('危险（endangered）');
+E.newGame();
+const Se = E.S;
+const hurt18 = Se.chars.find(c => c.name === '市长');
+hurt18.dist = '河湾';                       // 避开市政厅光环
+hurt18.hp = 5; hurt18.st.protected = false; hurt18.st.endangered = true;
+E.damage(hurt18, 2, '枪弹', { lethal: '低' });
+ok(hurt18.hp === 2, '危险：2 点伤害 → 3 点', hurt18.hp);
+hurt18.hp = 5;
+E.damage(hurt18, 2, '毒素', { lethal: '低' });
+ok(hurt18.hp === 3, '毒素不吃危险', hurt18.hp);
+hurt18.st.endangered = false;
+
+/* ─── 9.19 摄像：一颗一区、公开、可拆 ─── */
+head('摄像（安装 / 破坏 / 画面）');
+E.newGame(); toTurn(t => t.side === 'police' && t.phase === '昼');
+const Sc = E.S;
+const cop19 = Sc.chars.find(c => c.side === 'police' && c.name === '巡警');
+cop19.dist = '河湾';
+ok(E.check(cop19, 'setmonitor').ok, '白天 + 本区无摄像头 → 可装');
+E.startAct(cop19.id);
+E.perform('setmonitor', {});
+ok(E.hasCam('河湾'), '河湾有摄像头了');
+ok(Sc.monitors.length === 1 && Sc.monitors[0].dist === '河湾', '一颗摄像头＝一个区');
+ok(Sc.support === -1, '安装 −1 支持度', Sc.support);
+const cop19b = Sc.chars.filter(c => c.side === 'police')[2];
+cop19b.dist = '车站';
+ok(!E.check(cop19b, 'setmonitor').ok, '天网的区装不进去（有摄像头了）');
+cop19b.dist = '河湾';
+ok(!E.check(cop19b, 'setmonitor').ok, '同一个区不能装第二颗');
+
+/* 画面访问权（v1.5.5 实测 8）：警察局＝总终端，天网区＝本地访问 */
+const polAll = Sc.chars.filter(c => c.side === 'police');
+polAll.forEach(c => { c.dist = '车站'; });              // 警察局有人值班
+ok(E.camFeeds('police'), '警察局有人 → 全城画面可访问');
+ok(E.monitorLive('河湾', 'police'), '河湾那颗普通摄像正在工作');
+ok(E.monitorLive('钟楼', 'police'), '警察局有人 → 钟楼天网也可访问');
+polAll.forEach(c => { c.dist = '钟楼'; });              // 只有市政厅有人
+ok(E.skynetFor('police', '钟楼'), '在钟楼 → 本区天网可访问');
+ok(!E.skynetFor('police', '新城'), '在钟楼 → 新城天网不可访问');
+ok(!E.monitorLive('河湾', 'police'), '在钟楼 → 河湾普通摄像无画面（不在警察局）');
+polAll.forEach(c => { c.dist = '河湾'; });
+ok(!E.camFeeds('police'), '全都不在警察局/天网区 → 没有画面');
+ok(E.hasCam('车站') && !E.monitorLive('车站', 'police'), '天网还在，但没画面');
+
+/* 破坏：只拆普通，拆完明置 */
+const sab19 = Sc.chars.find(c => c.side === 'mafia');
+sab19.dist = '河湾';
+ok(!sab19.revealed, '拆之前他是暗置的');
+toTurn(t => t.side === 'mafia');            // 拆是黑方的动作，得轮到他
+sab19.dist = '河湾';
+E.startAct(sab19.id);
+ok(E.check(sab19, 'sabotage').ok, '河湾有普通摄像 → 可拆');
+E.perform('sabotage', {});
+ok(!E.hasCam('河湾'), '拆掉了');
+ok(sab19.revealed, '拆完明置自己');
+sab19.dist = '车站';
+ok(!E.check(sab19, 'sabotage').ok, '天网拆不掉');
+
+/* 进入钟楼（市政厅）不再自动明置（实测问题 8） */
+E.newGame(); E.beginTurn();
+const cc = E.S.chars.find(c => c.side === 'police' && c.name !== '市长');
+cc.dist = '河湾'; cc.revealed = false; cc.dark = true;
+E.startAct(cc.id); E.move(cc.id, '钟楼');
+ok(!cc.revealed, '进入钟楼（市政厅）不再自动明置');
+
+/* ─── 9.20 黑市只在夜间开张 ─── */
+/* 白天逛黑市：口头理由很朴素 —— 光天化日、人多眼杂。
+   公开市场不受影响（那是合法的），所以白天照样能买东西。 */
+head('黑市（只在夜间）');
+E.newGame();
+const Sm = E.S;
+const mkt = E.ORDER.find(k => E.BLDG_AT(k).includes('市场'));
+ok(!!mkt, '先找到一个有市场的区', mkt || '（没有）');
+const mfB = Sm.chars.find(c => c.side === 'mafia');
+mfB.dist = mkt;
+
+// 白天
+toTurn(t => t.side === 'mafia' && t.phase === '昼');
+const blk0 = Sm.market.black[0];
+E.startAct(mfB.id);
+let rBuy = E.perform('buy', { stack: 'black', item: blk0 });
+ok(!rBuy.ok && /夜/.test(rBuy.why || ''), '白天买不了黑市（提示里有「夜」）', rBuy.why);
+ok(Sm.market.black.includes(blk0), '白天失败不会把货吞掉');
+ok(Sm.blackMarketOpen, '白天失败也不会把黑市关掉');
+
+// 公开市场白天照买
+const pub0 = Sm.market.public[0];
+E.startAct(mfB.id);
+rBuy = E.perform('buy', { stack: 'public', item: pub0 });
+ok(rBuy.ok, '公开市场白天照样能买', rBuy.why);
+
+// 夜里
+toTurn(t => t.side === 'mafia' && t.phase === '夜');
+E.startAct(mfB.id);
+rBuy = E.perform('buy', { stack: 'black', item: blk0 });
+ok(rBuy.ok, '夜里买得了黑市', rBuy.why);
+ok(!Sm.blackMarketOpen, '买完黑市就关了（全局一次）');
+
+/* ─── 9.21 假证件：被警方搜查时自动烧掉（D4，v1.6.0）─── */
+head('假证件（D4）：搜查时自动消耗');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const SF = E.S;
+const copF = SF.chars.filter(c => c.name === '巡警')[0];
+const spiv = SF.chars.find(c => c.side === 'mafia');
+copF.dist = '车站'; spiv.dist = '车站';
+spiv.revealed = false; spiv.dark = true;
+spiv.held.push({ name: '假证件' });
+openAct(copF.id);
+r = E.perform('search', {});
+ok(r.ok, '搜查：同区有暗置的黑方，搜得动', r.why);
+ok(!spiv.revealed, '假证件生效：这次搜查没能让他明置');
+ok(!spiv.held.some(h => h.name === '假证件'), '假证件被消耗掉了');
+ok(SF.log.some(l => /假证件/.test(l.msg || '')), '日志里写明了假证件');
+
+/* 已经明置的人：证件不会被白白烧掉 */
+spiv.revealed = true; spiv.dark = false;
+spiv.held.push({ name: '假证件' });
+openAct(copF.id);
+r = E.perform('search', {});
+ok(r.ok, '搜查：已明置的黑方照样搜得动', r.why);
+ok(spiv.held.some(h => h.name === '假证件'), '已明置的人不会白烧证件');
+
+/* 不是「警方搜查」就不触发 —— 假证件只认这一种场景 */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+const SMf = E.S;
+const mfS = SMf.chars.find(c => c.side === 'mafia');
+const copT = SMf.chars.find(c => c.side === 'police');
+mfS.dist = '石板巷'; copT.dist = '石板巷'; copT.revealed = false; copT.dark = true;
+copT.held.push({ name: '假证件' });
+openAct(mfS.id);
+r = E.perform('search', {});
+ok(r.ok, '黑方也能搜查', r.why);
+ok(copT.held.some(h => h.name === '假证件'), '黑方搜查不会触发假证件（只认警方的搜查）');
+
+/* ─── 9.22 「全部」＝目标此刻的生命值上限（v1.6.0）─── */
+head('「全部」：治疗与伤害的新参数');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const Sh = E.S;
+const medic = Sh.chars.find(c => c.name === '急救员');
+medic.hp = 1;
+const h1 = E.healTo(medic, E.FULL);
+ok(h1.after === medic.maxHp, '治疗「全部」＝回满到上限', `${h1.before}→${h1.after}（上限 ${medic.maxHp}）`);
+const h2 = E.healTo(medic, E.FULL);
+ok(h2.after === medic.maxHp, '满血时治疗「全部」不会超过上限', `${h2.before}→${h2.after}`);
+ok(E.amountOf(E.FULL, medic) === medic.maxHp, '「全部」折算成上限，不是「缺了多少」');
+
+const victim = Sh.chars.find(c => c.side === 'mafia');
+const dAll = E.damage(victim, E.FULL, '无类型', { lethal: '高' });
+ok(victim.st.dead && dAll.real === 5, '伤害「全部」一击打到 0（高致命 → 当场死）', JSON.stringify(dAll));
+
+/* 医院休养＝恢复「上限」分量：满血的人不多回，1 血的人直接回满 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const Sr = E.S;
+const docR = Sr.chars.filter(c => c.name === '急救员')[0];
+docR.dist = '新城';                     // 医院
+docR.hp = 1;
+E.rest(docR.id);
+ok(docR.hp === docR.maxHp, '医院休养把 1 血治到满', `${docR.hp}/${docR.maxHp}`);
+
+/* ─── 9.23 淘汰：死亡 与 入狱（v1.6.2）─── */
+head('淘汰：死亡即明置、关系全断、不能再被监视／携带');
+E.newGame(); toTurn(t => t.slot === 1 && t.day === 1);
+const Sel = E.S;
+const copW = Sel.chars.find(c => c.side === 'police' && c.name === '巡警');
+const mobW = Sel.chars.find(c => c.side === 'mafia' && c.name === '马仔');
+const mobC = Sel.chars.find(c => c.side === 'mafia' && c.name === '杀手');
+copW.dist = mobW.dist = mobC.dist = '河湾';
+mobW.revealed = false; mobW.dark = true;          // 暗置
+mobC.hp = 0; mobC.st.down = true; mobC.st.carriedBy = mobW.id;   // 马仔扛着昏迷的杀手
+mobW.watch = copW.id;                             // 马仔监视巡警
+copW.watch = mobW.id;                             // 巡警监视马仔
+
+E.kill(mobW, '测试');
+ok(mobW.revealed === true, '死亡即明置（尸体藏不住）', `revealed=${mobW.revealed}`);
+ok(mobC.st.carriedBy === null && mobC.dist === '河湾', '他扛着的人掉在原地', `carriedBy=${mobC.st.carriedBy}`);
+ok(copW.watch === null, '盯他的人跟丢了');
+ok(mobW.watch === null, '他盯的人那一头也断了');
+ok(mobW.st.down === false && mobW.st.stun === false && mobW.st.restraint === false, '死亡后不残留其它状态');
+
+/* 淘汰之后不能再被监视：池子里没有他，直接调用也被挡回来 */
+openAct(copW.id);
+const rw = E.perform('watch', { target: mobW.id });
+ok(rw.ok === false, '不能监视已被淘汰的人', rw.why);
+
+/* 也不能再被携带 */
+const rcarry = E.check(copW, 'carry');
+ok(!rcarry.pool.some(t => t.id === mobW.id), '已被淘汰的人不在「携带」目标池里');
+
+/* ─── 9.24 入狱＝淘汰：明置、清状态、断关系，但保留囚禁字段给地图画栏杆 ─── */
+head('入狱（监狱）＝淘汰');
+E.newGame(); toTurn(t => t.side === 'police');
+const Sj = E.S;
+const godJ = Sj.chars.find(c => c.name === '杀手');
+const copJ = Sj.chars.find(c => c.side === 'police' && c.name === '刑警');
+godJ.dist = '新城'; copJ.dist = '新城';
+godJ.revealed = false; godJ.dark = true;
+godJ.st.restraint = true; godJ.st.stun = true;
+godJ.watch = copJ.id;
+copJ.watch = godJ.id;
+E.imprison(godJ, '新城', { by: 'police', perm: true, bld: '监狱' });
+ok(godJ.revealed === true, '入狱即明置', `revealed=${godJ.revealed}`);
+ok(godJ.st.dead === true && godJ.st.jailed === true, '监狱＝淘汰（dead），但保留 jailed 供地图画红栏杆');
+ok(godJ.st.stun === false && godJ.st.restraint === false, '入狱后其它状态清零');
+ok(copJ.watch === null && godJ.watch === null, '入狱时监视双向断开');
+ok(E.S.jail.some(j => j.id === godJ.id && j.perm), '监狱登记还在（这一格要看得见）');
+
+/* 临时囚禁（警察局）不是淘汰 */
+E.newGame(); toTurn(t => t.side === 'police');
+const St2 = E.S;
+const mobTmp = St2.chars.find(c => c.side === 'mafia' && c.name === '杀手');
+mobTmp.dist = '车站';
+E.imprison(mobTmp, '车站', { by: 'police', perm: false, bld: '警察局' });
+ok(mobTmp.st.jailed === true && mobTmp.st.dead === false, '警察局是临时囚禁，不算淘汰');
+
+/* ─── 9.25 治疗针 = 4 点（D5）─── */
+head('治疗针：数据表是唯一真源');
+ok(/恢复\s*4\s*点/.test(E.def('治疗针')['效果']), '治疗针效果栏写的是「恢复 4 点」', E.def('治疗针')['效果']);
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+const Smed = E.S;
+const medic2 = Smed.chars.find(c => c.name === '急救员');
+const mayor2 = Smed.chars.find(c => c.name === '市长');
+mayor2.hp = 2; mayor2.dist = medic2.dist;
+if (!medic2.held.some(h => h.name === '治疗针')) medic2.held.push({ name: '治疗针' });
+openAct(medic2.id);
+const rt = E.perform('treat', { target: mayor2.id, kit: '治疗针' });
+ok(rt.ok && mayor2.hp === 6, '一根治疗针回 4 点：2 → 6', `hp=${mayor2.hp}`);
+
+/* ─── 9.26 失能：持有的掉地上，装备仍穿在身上（E1 定案：保持现状）─── */
+head('失能掉落：只掉持有，不掉装备（§6.9.7）');
+E.newGame(); toTurn(t => t.side === 'police');
+const Sd = E.S;
+const d1 = Sd.chars.find(c => c.name === '刑警');
+d1.dist = '河湾';
+d1.held = [{ name: '手枪' }, { name: '手铐' }];
+d1.equip = [{ name: '轻型防弹衣', dur: 2, slot: 'armor' }];
+Sd.ground = [];
+E.damage(d1, 99, '无类型', { lethal: '中' });
+ok(d1.st.down === true, '打到 0 → 昏迷（失能）');
+ok(d1.held.length === 0 && Sd.ground.filter(g => g.dist === '河湾').length === 2,
+   '持有的两件都掉在所在区', JSON.stringify(Sd.ground));
+ok(d1.equip.length === 1 && d1.equip[0].dur === 2,
+   '装备（防弹衣）仍在身上 —— 失能只掉「持有」', JSON.stringify(d1.equip));
+/* 掉在地上的东西谁都能捡：这正是 E1 选「保持现状」之后，搜身只剩一种用途的原因 */
+
+/* ─── 9.27 血债阈值事件：队列、民众举报、特警空降、免费摄像（v1.6.6）─── */
+head('血债阈值事件：一次跨两格也不会丢事件');
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  /* 从血债 2 一次 +3 → 跨过 3 和 5。以前 S.pending 只有一个格子，
+     「民众举报」会被「外援空降」直接覆盖掉 —— 玩家永远见不到那一次举报。 */
+  E.blood(2);
+  ok(!E.S.pending, '血债 2：还没有事件');
+  E.blood(3);
+  ok(Sx.blood === 5, '血债 2 → 5（一次 +3，跨两格）', Sx.blood);
+  ok(Sx.pending && Sx.pending.type === 'report', '队头是「民众举报」', JSON.stringify(Sx.pending));
+  ok((Sx.pendingQ || []).length === 1 && Sx.pendingQ[0].type === 'spawn',
+     '排在后面的是「外援空降」——没有被覆盖', JSON.stringify(Sx.pendingQ));
+}
+
+/* —— 民众举报：指定一个区，该区黑方全部明置 —— */
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const mafs = Sx.chars.filter(c => c.side === 'mafia');
+  const m1 = mafs[0], m2 = mafs[1];
+  const p1 = Sx.chars.find(c => c.side === 'police');
+  /* 先把所有黑方挪走，再摆两个：河湾一个、货场一个 —— 否则开局站位会掺进来 */
+  mafs.forEach(c => { c.dist = '墓园'; });
+  m1.dist = p1.dist = '河湾';
+  m2.dist = '货场';
+  m1.revealed = false; m1.dark = true;
+  m2.revealed = false; m2.dark = true;
+  E.blood(3);
+  const rp = E.reportAt('河湾');
+  ok(rp.ok && rp.n === 1, '举报「河湾」：明置该区 1 名黑方', JSON.stringify(rp));
+  ok(m1.revealed === true, '河湾的那名黑方被明置');
+  ok(m2.revealed === false, '别的区的黑方不受影响');
+  const bad = E.reportAt('不存在的地方');
+  ok(bad.ok === false, '不存在的地区会被挡回来', bad.why);
+}
+
+/* —— 特警空降：落在警方指定的区（规则书「空降在指定区」） —— */
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const before = Sx.chars.length;
+  const sw = E.spawnSWAT('货场', 0);
+  ok(sw && sw.name === '特警' && sw.dist === '货场', '1 号特警落在指定区（货场）', `${sw && sw.name}/${sw && sw.dist}`);
+  ok(Sx.chars.length === before + 1, '角色数 +1', `${before} → ${Sx.chars.length}`);
+  ok(sw.maxHp === 3, '特警 3 血（数据表说了算）', sw.maxHp);
+  const sw2 = E.spawnSWAT('墓园', 1);
+  ok(sw2.dist === '墓园' && sw2.name === '特警', '2 号特警同样按指定区落地', sw2.dist);
+  ok(E.spawnSWAT('不存在的地方', 0).dist === '车站', '区名写错时退回车站，不会把棋子塞进虚空');
+}
+
+/* —— 全城戒严给的免费摄像头：不占名额、不扣支持度 —— */
+E.newGame(); toTurn(t => t.side === 'police');
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.side === 'police' && E.canBePicked(c));
+  /* 挪到一个没有官方建筑的区：钟楼／车站／新城自带天网，装不进去 */
+  const open = E.ORDER.find(k => !E.DIST[k].bldg.length);
+  cop.dist = open;
+  /* 先把名额塞满，证明没有这张「免费券」时是装不进去的 */
+  Sx.monitors = Array.from({ length: E.C.controlSlots }, (_, i) => ({ id: 'm' + i, dist: '墓园', alive: true }));
+  ok(E.check(cop, 'setmonitor').ok === false, '名额满 → 普通情况装不了', E.check(cop, 'setmonitor').why);
+  Sx.freeMonitor = true;
+  ok(E.check(cop, 'setmonitor').ok === true, '有免费券 → 名额满了也能装');
+  const supBefore = Sx.support, nBefore = Sx.monitors.length;
+  E.startAct(cop.id);
+  const rm = E.perform('setmonitor', {});
+  ok(rm.ok, '装上去了', rm.why);
+  ok(Sx.support === supBefore, '不扣支持度', `${supBefore} → ${Sx.support}`);
+  ok(Sx.monitors.length === nBefore + 1, '不占名额（总数超出上限也算装上）', Sx.monitors.length);
+  ok(Sx.freeMonitor === false, '免费券用掉就没了');
+}
+
+/* —— 市政厅「高级保密」：市长在里面时不能被监视（§12.2 市政厅 3） ——
+   规则书写了很久，代码一直没接：实测里狙击手照样跨区锁市长。
+   三件事一起钉住：① 目标池里没有他 ② 硬传会被挡 ③ 他一走进去，旧监视立刻断。 */
+E.newGame(); toTurn(t => t.side === 'mafia');
+{
+  const Sx = E.S;
+  const mayor = Sx.chars.find(c => c.name === '市长');
+  const sn = Sx.chars.find(c => c.name === '杀手');
+  sn.dist = '河湾'; sn.held.push({ name: '狙击步枪' });   // 有瞄准镜 → 能锁邻区
+  mayor.dist = '钟楼';
+  ok(E.sealedFromWatch(mayor) === true, '市长在市政厅 → 判为「高级保密」');
+  ok(E.check(sn, 'watch').pool.every(t => t.name !== '市长'), '目标池里没有他（跨区也锁不到）', E.check(sn, 'watch').pool.map(t => t.name).join('、'));
+
+  mayor.dist = '河湾';
+  ok(E.sealedFromWatch(mayor) === false, '市长走出市政厅 → 不再保密');
+  ok(E.check(sn, 'watch').pool.some(t => t.name === '市长'), '同一区可以监视他');
+
+  E.startAct(sn.id);
+  ok(E.perform('watch', { target: mayor.id }).ok, '监视成立');
+  ok(sn.watch === mayor.id, '锁定到了市长');
+
+  toTurn(t => t.side === 'police');
+  E.startAct(mayor.id);
+  ok(E.move(mayor.id, '钟楼'), '市长走进市政厅');
+  ok(sn.watch === null, '走进市政厅 → 监视立刻中断（不是暂停）');
+
+  toTurn(t => t.side === 'mafia');
+  E.startAct(sn.id);
+  const sealed = E.perform('watch', { target: mayor.id });
+  ok(sealed.ok === false, '硬传也锁不上', sealed.why);
+
+  Sx.buildingsDown['钟楼'] = (Sx.buildingsDown['钟楼'] || []).concat('市政厅');
+  ok(E.sealedFromWatch(mayor) === false, '市政厅被炸掉 → 保密失效（楼给的，不是人自带的）');
+  ok(E.check(sn, 'watch').pool.some(t => t.name === '市长'), '楼没了就能锁');
+}
+
+/* —— 市政厅「高级安保」是光环：钟楼内所有警方，楼炸则失效（R3） —— */
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const mayor = Sx.chars.find(c => c.name === '市长');
+  const cop = Sx.chars.find(c => c.name === '巡警');
+  const mob = Sx.chars.find(c => c.side === 'mafia');
+  mayor.dist = '钟楼'; cop.dist = '钟楼';
+  ok(cop && E.protectedByAura(cop), '钟楼里的巡警也吃市政厅光环', cop && cop.dist);
+  ok(E.protectedByAura(mayor), '钟楼里的市长吃光环');
+  mob.dist = '钟楼';
+  ok(!E.protectedByAura(mob), '黑方站进来不享受光环（自己的地盘）');
+  Sx.buildingsDown['钟楼'] = ['市政厅'];
+  ok(!E.protectedByAura(mayor), '市政厅被炸 → 光环失效');
+}
+
+/* —— 失踪：己方失能的人被「己方看不见的敌人」扛走（R3） —— */
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.side === 'police' && c.name === '巡警');
+  const mob = Sx.chars.find(c => c.side === 'mafia');
+  cop.dist = mob.dist = '墓园';
+  cop.revealed = false; cop.st.down = true; cop.st.downN = 2;
+  cop.st.carriedBy = mob.id;
+  mob.revealed = false;
+  ok(E.missing(cop, 'police') === true, '暗置的敌人扛走失能同伴 → 失踪');
+  mob.revealed = true;
+  ok(E.missing(cop, 'police') === false, '扛的人明置 → 看得见他在哪');
+  mob.revealed = false;
+  cop.revealed = true;
+  ok(E.missing(cop, 'police') === false, '被扛的人自己明置 → 也藏不住');
+  cop.revealed = false; cop.st.carriedBy = null;
+  ok(E.missing(cop, 'police') === false, '没被扛着 → 不是失踪');
+}
+
+/* —— 邮局的「本局查过」有了单一出口（R4 用它决定要不要变灰） —— */
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const k = '墓园';
+  ok(E.lookedUp(k) === false, '还没查过');
+  Sx.yellUsed['查_' + k] = true;
+  ok(E.lookedUp(k) === true, '查过之后为真');
+  ok(E.lookedUp('坡顶') === false, '别的邮局不受影响');
+}
+
+/* ─── 10. 整局推进 ─── */
+head('整局推进');
+E.newGame();
+let guard = 0;
+while (!E.S.over && guard++ < 300) { E.beginTurn(); E.nextTurn(); }
+ok(!!E.S.over, '10 天走完会对局结束', E.S.over && E.S.over.why);
+console.log('     ' + (E.S.over && E.S.over.why) + '　回合数 ' + guard);
+
+console.log('\n' + (nFail ? `✗ ${nFail} 项未通过` : '✓ 全部通过'));
+process.exit(nFail ? 1 : 0);

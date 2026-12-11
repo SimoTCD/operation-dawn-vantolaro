@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-contrast="normal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>梵托拉诺 · 城市区划图</title>
+<style>
+:root{
+  --ts:1;
+  --paper:#F3EEE4; --ink:#211E1A; --ink2:#5C5245;
+  --line:#C6BCA8; --line2:#E0D7C5;
+  --cell:#FBF7EE; --bldg-line:#A99C84; --bldg-ink:#211E1A;
+  --sea:#C8DADD; --wall:#6E6050; --road:#6E6050; --gate-case:#F9F4E9;
+  --label-halo:#F3EEE4; --bs-ink:#3E3629;
+  --f-dense:#DCCFAC; --f-mid:#ECE3CB; --f-thin:#F6F0DE;
+  --dot:#6F6046; --dotoff:#A89B84; --chipmid:#B9A074; --accent:#7A2E20;
+}
+html[data-contrast="high"]{
+  --paper:#FBF8F1; --ink:#000000; --ink2:#2A251E;
+  --line:#5A5044; --line2:#7A6E5C;
+  --cell:#FFFFFF; --bldg-line:#000000; --bldg-ink:#000000;
+  --sea:#A8C9D0; --wall:#141210; --road:#141210; --gate-case:#FFFFFF;
+  --label-halo:#FBF8F1; --bs-ink:#000000;
+  --f-dense:#C6A45C; --f-mid:#EDDCB6; --f-thin:#FEFCF7;
+  --dot:#141210; --dotoff:#6B5E4D; --chipmid:#8A6E33; --accent:#5A1A0E;
+}
+*{box-sizing:border-box}
+html{font-size:calc(16px * var(--ts));-webkit-text-size-adjust:100%;
+  font-variant-numeric:lining-nums tabular-nums;
+  font-feature-settings:"lnum" 1,"tnum" 1,"onum" 0,"pnum" 0}
+body{margin:0;background:#E9E3D7;color:var(--ink);
+  font-family:"Roboto","HarmonyOS Sans SC","Microsoft YaHei","PingFang SC","Noto Sans SC",-apple-system,sans-serif;}
+.page{max-width:1620px;margin:0 auto;padding:clamp(14px,2.4vw,32px) clamp(14px,2.6vw,36px) 54px}
+h1,h2,h3{font-family:"思源宋体 SC","Noto Serif SC","Songti SC","SimSun",serif;font-weight:600;margin:0}
+header{border-bottom:2px solid var(--ink);padding-bottom:13px;margin-bottom:18px;
+  display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.kicker{font-size:.75rem;letter-spacing:.22em;color:var(--ink2);margin-bottom:9px;
+  overflow-wrap:anywhere}
+h1{font-size:clamp(1.7rem,3.6vw,2.375rem);letter-spacing:.05em;line-height:1.05}
+.hmeta{text-align:right;font-size:.75rem;line-height:1.95;color:var(--ink2)}
+.hmeta b{color:var(--ink);font-weight:600}
+
+.toolbar{display:flex;gap:12px;align-items:flex-start;margin:0 0 14px}
+.chips{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:7px;margin:0}
+.chip{font:inherit;font-size:.78rem;line-height:1;padding:10px 12px;min-height:40px;
+  border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;
+  border-radius:2px;display:inline-flex;align-items:center;gap:7px;transition:.14s}
+.chip:hover{border-color:var(--ink);background:var(--line2)}
+.chip[aria-pressed="true"]{border-color:var(--ink);background:var(--line2);box-shadow:inset 0 0 0 1px var(--ink)}
+.chip .dot{width:9px;height:9px;border-radius:50%;flex:none;border:1px solid var(--line)}
+.chip .dot.d1{background:var(--dot);border-color:var(--dot)}
+.chip .dot.d2{background:var(--chipmid);border-color:var(--chipmid)}
+.chip .dot.d3{background:transparent;border-color:var(--dotoff)}
+
+.setwrap{position:relative;flex:none}
+.sbtn{font:inherit;font-size:.78rem;height:40px;padding:0 14px;border:1px solid var(--line);
+  background:var(--paper);color:var(--ink);cursor:pointer;border-radius:2px;
+  display:inline-flex;align-items:center;gap:7px}
+.sbtn:hover{border-color:var(--ink)}
+.sbtn[aria-expanded="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.sbtn::after{content:"";width:0;height:0;border:4px solid transparent;border-top-color:var(--ink);margin-top:3px}
+.panel{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:min(350px,88vw);
+  background:var(--paper);border:1px solid var(--ink);padding:14px 16px 12px;
+  box-shadow:0 14px 32px -14px rgba(0,0,0,.5)}
+.panel[hidden]{display:none}
+.prow{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.plabel{font-size:.75rem;color:var(--ink2);width:66px;flex:none;letter-spacing:.08em}
+.seg{display:flex;flex:1;border:1px solid var(--line)}
+.seg button{font:inherit;font-size:.75rem;flex:1;padding:8px 4px;min-height:36px;border:0;
+  border-left:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button:hover{background:var(--line2)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.pnote{margin:6px 0 0;font-size:.72rem;line-height:1.75;color:var(--ink2)}
+
+.scrollhint{display:none;font-size:.75rem;color:var(--ink2);margin:-2px 0 12px;padding:8px 10px;
+  border-left:3px solid var(--line);line-height:1.6}
+
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 366px;gap:22px;align-items:start}
+.mapbox{position:relative;background:var(--paper);border:1px solid var(--line);
+  box-shadow:0 2px 0 var(--line),0 18px 42px -28px rgba(33,30,26,.55);
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+svg.map{display:block;width:100%;height:auto;min-width:1040px;font-size:1rem}
+.sea{fill:var(--sea)}
+.land{fill:var(--paper)}
+.wave{fill:none;stroke:#7FA3AA;stroke-width:1.7;opacity:.8}
+.river{fill:none;stroke:#C4DADE;stroke-width:12;stroke-linecap:round;opacity:.55}
+.river2{fill:none;stroke:#A9C8CD;stroke-width:1.3;stroke-linecap:round;opacity:.5}
+
+.fill{stroke:none;transition:opacity .2s}
+.f-密集{fill:var(--f-dense)}
+.f-一般{fill:var(--f-mid)}
+.f-稀疏{fill:var(--f-thin)}
+html[data-contrast="high"] .f-密集{fill:url(#hatch)}
+#fills .fill{transition:opacity .18s}
+/* ---- 选中一个区：该区连同区内建筑保持原样，其余整体压低 ---- */
+.map.mode-district #fills .fill{opacity:.4}
+.map.mode-district #fills .fill.on{opacity:1}
+.map.mode-district .lg{opacity:.38}
+.map.mode-district .lg.on{opacity:1}
+.map.mode-district text.bs{opacity:.34}
+.map.mode-district text.bs.on{opacity:1}
+.map.mode-district #blds .bldg{opacity:.34}
+.map.mode-district #blds .bldg.on{opacity:1}
+.map.mode-district .gate{opacity:.26}
+.map.mode-district text.dn{opacity:.85}
+/* ---- 选中一座建筑：该建筑略微放大并保持原样，其余一律略淡 ---- */
+.map.mode-building #fills .fill{opacity:.8}
+.map.mode-building .lg{opacity:.62}
+.map.mode-building text.bs{opacity:.42}
+.map.mode-building text.bs.on{opacity:1;transform:translateY(7px)}
+.map.mode-building #blds .bldg{opacity:.5}
+.map.mode-building #blds .bldg.sel{opacity:1}
+.map.mode-building .gate{opacity:.55}
+
+.seam-g{fill:none;stroke:var(--paper);stroke-width:9;stroke-linejoin:round}
+.seam-l{fill:none;stroke:var(--wall);stroke-width:1.9;stroke-linejoin:round;opacity:.95}
+.gate{transition:opacity .2s}
+.gbg{fill:var(--paper)}
+.gcase{stroke:var(--gate-case);stroke-width:13;stroke-linecap:round;fill:none}
+.groa{stroke:var(--road);stroke-width:4.4;stroke-linecap:round;fill:none;opacity:.95}
+.gjamb{stroke:var(--wall);stroke-width:1.8;stroke-linecap:round;fill:none}
+
+#blds .bldg{cursor:pointer;transition:opacity .18s}
+.bldg .box,.bldgi .box,.bldg rect,.bldgi rect{fill:var(--cell);stroke:var(--bldg-line);stroke-width:1.1}
+.bldg.sp .box,.bldgi.sp rect{fill:var(--ink);stroke:var(--ink)}
+.bldg path,.bldgi path{stroke:var(--bldg-ink)}
+.bldg.sp path,.bldgi.sp path{stroke:var(--paper)}
+.bldg .hit{fill:transparent;stroke:none;pointer-events:all}
+.bldg:hover .box{stroke:var(--ink);stroke-width:2.1}
+.bldg.sel .box{stroke:var(--accent);stroke-width:2.8}
+
+text.rn{fill:var(--ink);text-anchor:middle;
+  font-family:"思源宋体 SC","Noto Serif SC","Songti SC","SimSun",serif;
+  font-weight:600;letter-spacing:.06em;paint-order:stroke;stroke:var(--label-halo);
+  stroke-width:.3em;stroke-linejoin:round}
+text.bs{fill:var(--bs-ink);text-anchor:middle;letter-spacing:.04em;
+  paint-order:stroke;stroke:var(--label-halo);stroke-width:.42em;stroke-linejoin:round}
+.dens .on{fill:var(--dot)}
+.dens .off{fill:none;stroke:var(--dotoff);stroke-width:1.1}
+
+
+#hl path{fill:none;stroke:var(--ink);stroke-width:4;stroke-linejoin:round}
+#hl2 path{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-dasharray:5 7;opacity:.45}
+text.dn{fill:var(--accent);font-size:1.06rem;font-weight:700;text-anchor:middle;
+  font-family:"Roboto","Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric:lining-nums tabular-nums;paint-order:stroke;
+  stroke:var(--label-halo);stroke-width:.38em}
+.compass{stroke:var(--ink2);fill:none}
+.compass-txt{fill:var(--ink2);font-size:.7rem;letter-spacing:.2em;text-anchor:middle}
+
+aside{position:relative;min-width:0}
+.hint{font-size:.75rem;color:var(--ink2);letter-spacing:.06em;margin-bottom:10px;line-height:1.75}
+#detail{border:1px solid var(--line);background:var(--paper);padding:18px 18px 16px;min-height:268px}
+#detail .tag{display:inline-block;font-size:.7rem;letter-spacing:.12em;padding:3px 9px;
+  border:1px solid var(--ink2);color:var(--ink2);margin-bottom:9px}
+#detail .tag.sp{border-color:var(--ink);background:var(--ink);color:var(--paper)}
+#detail h2{font-size:1.56rem;margin-bottom:3px;letter-spacing:.05em}
+#detail .one{font-size:.78rem;color:var(--ink2);margin-bottom:13px}
+#detail p{font-size:.84rem;line-height:1.85;margin:0 0 11px}
+#detail p b{color:var(--accent)}
+#detail .sub{font-size:.7rem;letter-spacing:.13em;color:var(--ink2);margin:13px 0 5px}
+#detail .bl{display:flex;flex-wrap:wrap;gap:6px}
+#detail .bl span{font-size:.75rem;padding:4px 9px;border:1px solid var(--line);background:var(--cell)}
+#detail .bl span.sp{border-color:var(--ink);background:var(--ink);color:var(--paper)}
+#detail .adjl{font-size:.78rem;line-height:1.85;color:var(--ink)}
+
+.legend{margin-top:14px;border:1px solid var(--line);background:var(--paper);padding:14px 17px 15px}
+.legend h3{font-size:.88rem;letter-spacing:.09em;margin-bottom:9px}
+.legend .row{display:flex;align-items:flex-start;gap:9px;font-size:.77rem;line-height:1.65;
+  padding:6px 0;border-top:1px solid var(--line2)}
+.legend .row:first-of-type{border-top:0}
+.legend .k{width:46px;flex:none;color:var(--ink);font-weight:600}
+.legend .dots{width:48px;flex:none;display:flex;gap:4px;padding-top:7px}
+.legend .dots i{width:8px;height:8px;border-radius:50%;display:block}
+.legend .dots i.on{background:var(--dot)}
+.legend .dots i.off{background:none;border:1px solid var(--dotoff)}
+.legend .ic{width:24px;flex:none;padding-top:1px}
+.legend .ic svg{width:22px;height:22px}
+
+.notes{margin-top:34px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px;
+  border-top:2px solid var(--ink);padding-top:19px}
+.notes h3{font-size:.97rem;margin-bottom:7px;letter-spacing:.05em}
+.notes p{margin:0;font-size:.81rem;line-height:1.85;color:var(--ink)}
+.notes .num{font-family:"Roboto","Helvetica Neue",Arial,sans-serif;font-size:.72rem;
+  font-variant-numeric:lining-nums tabular-nums;letter-spacing:.2em;color:var(--ink2);
+  display:block;margin-bottom:5px}
+footer{margin-top:30px;font-size:.72rem;color:var(--ink2);line-height:1.95;
+  border-top:1px solid var(--line);padding-top:12px}
+
+@media(max-width:1500px){
+  .stage{grid-template-columns:minmax(0,1fr)}
+  aside{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+  .hint{grid-column:1/-1}
+}
+@media(max-width:1120px){
+  .scrollhint{display:block}
+}
+@media(max-width:820px){
+  aside{grid-template-columns:1fr}
+  .notes{grid-template-columns:1fr}
+  .toolbar{flex-wrap:wrap}
+  .chips{flex:1 1 100%}
+  .setwrap{margin-left:auto}
+  .hmeta{text-align:left}
+  header{gap:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <div>
+    <div class="kicker">代号 · 梵托拉诺　VANTORANO　CITY DISTRICT MAP</div>
+    <h1>城市区划图</h1>
+  </div>
+  <div class="hmeta">
+    版本 <b>v0.5</b>　·　14 区 / 29 条街 / 20 座建筑<br>
+    图直径 <b>5 步</b>　·　建筑 9 种<br>
+    最后更新时间：<b>2026-11-28 23:45</b>（北京时间）
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="chips" id="chips" role="group" aria-label="选择区域"></div>
+  <div class="setwrap">
+    <button id="btn-set" class="sbtn" type="button" aria-expanded="false" aria-controls="panel">设置</button>
+    <div id="panel" class="panel" hidden>
+      <div class="prow">
+        <div class="plabel">文字大小</div>
+        <div class="seg" id="seg-ts" role="group" aria-label="文字大小">
+          <button type="button" data-ts="1">标准</button>
+          <button type="button" data-ts="1.15">大</button>
+          <button type="button" data-ts="1.3">更大</button>
+        </div>
+      </div>
+      <div class="prow">
+        <div class="plabel">配色</div>
+        <div class="seg" id="seg-contrast" role="group" aria-label="配色">
+          <button type="button" data-c="normal">普通</button>
+          <button type="button" data-c="high">高对比</button>
+        </div>
+      </div>
+      <p class="pnote">「高对比」会把四档容量拉得更开，并给容量最高的区加斜纹（不只靠颜色区分）。竖屏窄屏默认自动放大一档。</p>
+    </div>
+  </div>
+</div>
+
+<div class="scrollhint">窄屏：地图可左右滑动查看；也可以直接点上方按钮选区域，结果显示在下方。</div>
+
+<div class="stage">
+  <div class="mapbox">
+    <svg class="map" id="map" viewBox="-40 -40 1720 1250" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="10" height="10" fill="#C6A45C"/>
+          <path d="M0 0 V10" stroke="#8A6E33" stroke-width="2.6"/>
+        </pattern>
+      </defs>
+      <rect class="sea" id="seabg" x="-40" y="-40" width="1720" height="1250"/>
+      <g id="river" style="display:none"><path class="river" d="M455,60 C505,240 555,330 598,430 C645,545 636,655 686,775 C724,868 756,975 786,1150"/><path class="river2" d="M455,60 C505,240 555,330 598,430 C645,545 636,655 686,775 C724,868 756,975 786,1150"/></g>
+      <path class="land" d="M-40,-40 L1640,-40 L1640,555 L1592,725 L1472,875 L1292,985 L1042,1068 L792,1108 L548,1088 L332,1012 L156,912 L-40,782 Z"/>
+      <g id="fills"><path class="fill f-稀疏" d="M-40.0,-16.0 Q-40.0,-40.0 -16.0,-40.0 L243.6,-40.0 Q267.6,-40.0 271.8,-16.4 L327.7,300.0 Q331.8,323.7 308.4,328.8 L-16.6,400.5 Q-40.0,405.7 -40.0,381.7 Z" data-id="墓园"/><path class="fill f-一般" d="M271.8,-16.4 Q267.6,-40.0 291.6,-40.0 L561.9,-40.0 Q585.9,-40.0 582.7,-16.2 L540.3,299.0 Q537.1,322.8 517.5,336.8 L474.7,367.4 Q455.1,381.3 433.4,371.2 L353.6,333.8 Q331.8,323.7 327.7,300.0 Z" data-id="坡顶"/><path class="fill f-一般" d="M582.7,-16.2 Q585.9,-40.0 609.9,-40.0 L949.0,-40.0 Q973.0,-40.0 972.1,-16.0 L971.5,2.2 Q970.6,26.2 957.1,46.0 L777.5,310.2 Q764.0,330.0 740.0,329.2 L561.1,323.6 Q537.1,322.8 540.3,299.0 Z" data-id="石板巷"/><path class="fill f-一般" d="M775.7,351.0 Q764.0,330.0 777.5,310.2 L957.1,46.0 Q970.6,26.2 981.3,47.7 L1136.3,357.5 Q1147.0,379.0 1131.1,396.9 L965.6,583.0 Q951.1,599.3 931.0,591.0 L923.3,587.8 Q903.1,579.5 892.5,560.4 Z" data-id="大拱门"/><path class="fill f-密集" d="M972.1,-16.0 Q973.0,-40.0 997.0,-40.0 L1616.0,-40.0 Q1640.0,-40.0 1640.0,-16.0 L1640.0,37.5 Q1640.0,61.5 1622.4,77.8 L1302.3,373.3 Q1284.6,389.6 1260.7,387.7 L1170.9,380.8 Q1147.0,379.0 1136.3,357.5 L981.3,47.7 Q970.6,26.2 971.5,2.2 Z" data-id="车站"/><path class="fill f-一般" d="M1622.4,77.8 Q1640.0,61.5 1640.0,85.5 L1640.0,536.0 Q1640.0,560.0 1633.2,583.0 L1597.4,704.8 Q1590.6,727.8 1568.3,719.0 L1436.2,666.8 Q1413.8,658.0 1403.4,636.3 L1295.0,411.2 Q1284.6,389.6 1302.3,373.3 Z" data-id="新城"/><path class="fill f-稀疏" d="M23.1,808.9 Q3.6,819.1 -14.7,806.9 L-21.7,802.2 Q-40.0,790.0 -40.0,768.0 L-40.0,429.7 Q-40.0,405.7 -16.6,400.5 L308.4,328.8 Q331.8,323.7 353.6,333.8 L433.4,371.2 Q455.1,381.3 457.1,405.3 L469.1,552.8 Q471.0,576.7 449.7,587.7 Z" data-id="烟囱区"/><path class="fill f-密集" d="M488.4,593.2 Q471.0,576.7 469.1,552.8 L457.1,405.3 Q455.1,381.3 474.7,367.4 L517.5,336.8 Q537.1,322.8 561.1,323.6 L740.0,329.2 Q764.0,330.0 775.7,351.0 L891.4,558.5 Q903.1,579.5 880.0,585.9 L593.6,664.9 Q570.5,671.2 553.1,654.7 Z" data-id="钟楼"/><path class="fill f-稀疏" d="M507.8,1056.6 Q499.1,1079.0 476.5,1071.1 L352.7,1027.9 Q330.0,1020.0 309.2,1008.1 L175.8,931.9 Q155.0,920.0 135.0,906.7 L23.6,832.4 Q3.6,819.1 24.9,808.0 L449.7,587.7 Q471.0,576.7 488.4,593.2 L553.1,654.7 Q570.5,671.2 571.5,695.2 L577.8,850.7 Q578.7,874.7 570.0,897.0 Z" data-id="河湾"/><path class="fill f-一般" d="M602.6,872.5 Q578.7,874.7 577.8,850.7 L571.5,695.2 Q570.5,671.2 593.6,664.9 L882.1,585.3 Q903.1,579.5 923.3,587.8 L931.0,591.0 Q951.1,599.3 959.8,619.4 L979.2,664.1 Q988.7,686.1 977.6,707.4 L916.3,823.7 Q905.1,845.0 881.2,847.2 Z" data-id="铁桥"/><path class="fill f-稀疏" d="M1172.6,754.5 Q1150.3,763.4 1128.6,753.0 L1010.4,696.5 Q988.7,686.1 979.2,664.1 L960.7,621.4 Q951.1,599.3 967.1,581.4 L1131.1,396.9 Q1147.0,379.0 1170.9,380.8 L1260.7,387.7 Q1284.6,389.6 1295.0,411.2 L1403.4,636.3 Q1413.8,658.0 1391.6,666.9 Z" data-id="货场"/><path class="fill f-密集" d="M917.7,1070.4 Q919.0,1094.4 895.3,1098.2 L813.7,1111.2 Q790.0,1115.0 766.1,1113.0 L565.3,1096.7 Q545.0,1095.0 525.7,1088.3 L518.4,1085.7 Q499.1,1079.0 506.5,1060.0 L570.0,897.0 Q578.7,874.7 602.6,872.5 L881.2,847.2 Q905.1,845.0 906.5,869.0 Z" data-id="码头"/><path class="fill f-密集" d="M1208.6,992.4 Q1214.5,1015.7 1191.8,1023.4 L1062.7,1067.3 Q1040.0,1075.0 1016.3,1078.8 L942.7,1090.6 Q919.0,1094.4 917.7,1070.4 L906.5,869.0 Q905.1,845.0 916.3,823.7 L977.6,707.4 Q988.7,686.1 1010.4,696.5 L1128.6,753.0 Q1150.3,763.4 1156.2,786.6 Z" data-id="渔市"/><path class="fill f-一般" d="M1590.6,727.8 L1590.0,730.0 L1485.0,861.3 Q1470.0,880.0 1449.5,892.5 L1310.5,977.5 Q1290.0,990.0 1267.3,997.7 L1237.2,1007.9 Q1214.5,1015.7 1208.6,992.4 L1156.2,786.6 Q1150.3,763.4 1172.6,754.5 L1391.6,666.9 Q1413.8,658.0 1436.2,666.8 Z" data-id="滨海道"/></g>
+      <g id="seams"><path class="seam-g" d="M-40.0,-16.0 Q-40.0,-40.0 -16.0,-40.0 L243.6,-40.0 Q267.6,-40.0 271.8,-16.4 L327.7,300.0 Q331.8,323.7 308.4,328.8 L-16.6,400.5 Q-40.0,405.7 -40.0,381.7 Z"/><path class="seam-l" d="M-40.0,-16.0 Q-40.0,-40.0 -16.0,-40.0 L243.6,-40.0 Q267.6,-40.0 271.8,-16.4 L327.7,300.0 Q331.8,323.7 308.4,328.8 L-16.6,400.5 Q-40.0,405.7 -40.0,381.7 Z"/><path class="seam-g" d="M271.8,-16.4 Q267.6,-40.0 291.6,-40.0 L561.9,-40.0 Q585.9,-40.0 582.7,-16.2 L540.3,299.0 Q537.1,322.8 517.5,336.8 L474.7,367.4 Q455.1,381.3 433.4,371.2 L353.6,333.8 Q331.8,323.7 327.7,300.0 Z"/><path class="seam-l" d="M271.8,-16.4 Q267.6,-40.0 291.6,-40.0 L561.9,-40.0 Q585.9,-40.0 582.7,-16.2 L540.3,299.0 Q537.1,322.8 517.5,336.8 L474.7,367.4 Q455.1,381.3 433.4,371.2 L353.6,333.8 Q331.8,323.7 327.7,300.0 Z"/><path class="seam-g" d="M582.7,-16.2 Q585.9,-40.0 609.9,-40.0 L949.0,-40.0 Q973.0,-40.0 972.1,-16.0 L971.5,2.2 Q970.6,26.2 957.1,46.0 L777.5,310.2 Q764.0,330.0 740.0,329.2 L561.1,323.6 Q537.1,322.8 540.3,299.0 Z"/><path class="seam-l" d="M582.7,-16.2 Q585.9,-40.0 609.9,-40.0 L949.0,-40.0 Q973.0,-40.0 972.1,-16.0 L971.5,2.2 Q970.6,26.2 957.1,46.0 L777.5,310.2 Q764.0,330.0 740.0,329.2 L561.1,323.6 Q537.1,322.8 540.3,299.0 Z"/><path class="seam-g" d="M775.7,351.0 Q764.0,330.0 777.5,310.2 L957.1,46.0 Q970.6,26.2 981.3,47.7 L1136.3,357.5 Q1147.0,379.0 1131.1,396.9 L965.6,583.0 Q951.1,599.3 931.0,591.0 L923.3,587.8 Q903.1,579.5 892.5,560.4 Z"/><path class="seam-l" d="M775.7,351.0 Q764.0,330.0 777.5,310.2 L957.1,46.0 Q970.6,26.2 981.3,47.7 L1136.3,357.5 Q1147.0,379.0 1131.1,396.9 L965.6,583.0 Q951.1,599.3 931.0,591.0 L923.3,587.8 Q903.1,579.5 892.5,560.4 Z"/><path class="seam-g" d="M972.1,-16.0 Q973.0,-40.0 997.0,-40.0 L1616.0,-40.0 Q1640.0,-40.0 1640.0,-16.0 L1640.0,37.5 Q1640.0,61.5 1622.4,77.8 L1302.3,373.3 Q1284.6,389.6 1260.7,387.7 L1170.9,380.8 Q1147.0,379.0 1136.3,357.5 L981.3,47.7 Q970.6,26.2 971.5,2.2 Z"/><path class="seam-l" d="M972.1,-16.0 Q973.0,-40.0 997.0,-40.0 L1616.0,-40.0 Q1640.0,-40.0 1640.0,-16.0 L1640.0,37.5 Q1640.0,61.5 1622.4,77.8 L1302.3,373.3 Q1284.6,389.6 1260.7,387.7 L1170.9,380.8 Q1147.0,379.0 1136.3,357.5 L981.3,47.7 Q970.6,26.2 971.5,2.2 Z"/><path class="seam-g" d="M1622.4,77.8 Q1640.0,61.5 1640.0,85.5 L1640.0,536.0 Q1640.0,560.0 1633.2,583.0 L1597.4,704.8 Q1590.6,727.8 1568.3,719.0 L1436.2,666.8 Q1413.8,658.0 1403.4,636.3 L1295.0,411.2 Q1284.6,389.6 1302.3,373.3 Z"/><path class="seam-l" d="M1622.4,77.8 Q1640.0,61.5 1640.0,85.5 L1640.0,536.0 Q1640.0,560.0 1633.2,583.0 L1597.4,704.8 Q1590.6,727.8 1568.3,719.0 L1436.2,666.8 Q1413.8,658.0 1403.4,636.3 L1295.0,411.2 Q1284.6,389.6 1302.3,373.3 Z"/><path class="seam-g" d="M23.1,808.9 Q3.6,819.1 -14.7,806.9 L-21.7,802.2 Q-40.0,790.0 -40.0,768.0 L-40.0,429.7 Q-40.0,405.7 -16.6,400.5 L308.4,328.8 Q331.8,323.7 353.6,333.8 L433.4,371.2 Q455.1,381.3 457.1,405.3 L469.1,552.8 Q471.0,576.7 449.7,587.7 Z"/><path class="seam-l" d="M23.1,808.9 Q3.6,819.1 -14.7,806.9 L-21.7,802.2 Q-40.0,790.0 -40.0,768.0 L-40.0,429.7 Q-40.0,405.7 -16.6,400.5 L308.4,328.8 Q331.8,323.7 353.6,333.8 L433.4,371.2 Q455.1,381.3 457.1,405.3 L469.1,552.8 Q471.0,576.7 449.7,587.7 Z"/><path class="seam-g" d="M488.4,593.2 Q471.0,576.7 469.1,552.8 L457.1,405.3 Q455.1,381.3 474.7,367.4 L517.5,336.8 Q537.1,322.8 561.1,323.6 L740.0,329.2 Q764.0,330.0 775.7,351.0 L891.4,558.5 Q903.1,579.5 880.0,585.9 L593.6,664.9 Q570.5,671.2 553.1,654.7 Z"/><path class="seam-l" d="M488.4,593.2 Q471.0,576.7 469.1,552.8 L457.1,405.3 Q455.1,381.3 474.7,367.4 L517.5,336.8 Q537.1,322.8 561.1,323.6 L740.0,329.2 Q764.0,330.0 775.7,351.0 L891.4,558.5 Q903.1,579.5 880.0,585.9 L593.6,664.9 Q570.5,671.2 553.1,654.7 Z"/><path class="seam-g" d="M507.8,1056.6 Q499.1,1079.0 476.5,1071.1 L352.7,1027.9 Q330.0,1020.0 309.2,1008.1 L175.8,931.9 Q155.0,920.0 135.0,906.7 L23.6,832.4 Q3.6,819.1 24.9,808.0 L449.7,587.7 Q471.0,576.7 488.4,593.2 L553.1,654.7 Q570.5,671.2 571.5,695.2 L577.8,850.7 Q578.7,874.7 570.0,897.0 Z"/><path class="seam-l" d="M507.8,1056.6 Q499.1,1079.0 476.5,1071.1 L352.7,1027.9 Q330.0,1020.0 309.2,1008.1 L175.8,931.9 Q155.0,920.0 135.0,906.7 L23.6,832.4 Q3.6,819.1 24.9,808.0 L449.7,587.7 Q471.0,576.7 488.4,593.2 L553.1,654.7 Q570.5,671.2 571.5,695.2 L577.8,850.7 Q578.7,874.7 570.0,897.0 Z"/><path class="seam-g" d="M602.6,872.5 Q578.7,874.7 577.8,850.7 L571.5,695.2 Q570.5,671.2 593.6,664.9 L882.1,585.3 Q903.1,579.5 923.3,587.8 L931.0,591.0 Q951.1,599.3 959.8,619.4 L979.2,664.1 Q988.7,686.1 977.6,707.4 L916.3,823.7 Q905.1,845.0 881.2,847.2 Z"/><path class="seam-l" d="M602.6,872.5 Q578.7,874.7 577.8,850.7 L571.5,695.2 Q570.5,671.2 593.6,664.9 L882.1,585.3 Q903.1,579.5 923.3,587.8 L931.0,591.0 Q951.1,599.3 959.8,619.4 L979.2,664.1 Q988.7,686.1 977.6,707.4 L916.3,823.7 Q905.1,845.0 881.2,847.2 Z"/><path class="seam-g" d="M1172.6,754.5 Q1150.3,763.4 1128.6,753.0 L1010.4,696.5 Q988.7,686.1 979.2,664.1 L960.7,621.4 Q951.1,599.3 967.1,581.4 L1131.1,396.9 Q1147.0,379.0 1170.9,380.8 L1260.7,387.7 Q1284.6,389.6 1295.0,411.2 L1403.4,636.3 Q1413.8,658.0 1391.6,666.9 Z"/><path class="seam-l" d="M1172.6,754.5 Q1150.3,763.4 1128.6,753.0 L1010.4,696.5 Q988.7,686.1 979.2,664.1 L960.7,621.4 Q951.1,599.3 967.1,581.4 L1131.1,396.9 Q1147.0,379.0 1170.9,380.8 L1260.7,387.7 Q1284.6,389.6 1295.0,411.2 L1403.4,636.3 Q1413.8,658.0 1391.6,666.9 Z"/><path class="seam-g" d="M917.7,1070.4 Q919.0,1094.4 895.3,1098.2 L813.7,1111.2 Q790.0,1115.0 766.1,1113.0 L565.3,1096.7 Q545.0,1095.0 525.7,1088.3 L518.4,1085.7 Q499.1,1079.0 506.5,1060.0 L570.0,897.0 Q578.7,874.7 602.6,872.5 L881.2,847.2 Q905.1,845.0 906.5,869.0 Z"/><path class="seam-l" d="M917.7,1070.4 Q919.0,1094.4 895.3,1098.2 L813.7,1111.2 Q790.0,1115.0 766.1,1113.0 L565.3,1096.7 Q545.0,1095.0 525.7,1088.3 L518.4,1085.7 Q499.1,1079.0 506.5,1060.0 L570.0,897.0 Q578.7,874.7 602.6,872.5 L881.2,847.2 Q905.1,845.0 906.5,869.0 Z"/><path class="seam-g" d="M1208.6,992.4 Q1214.5,1015.7 1191.8,1023.4 L1062.7,1067.3 Q1040.0,1075.0 1016.3,1078.8 L942.7,1090.6 Q919.0,1094.4 917.7,1070.4 L906.5,869.0 Q905.1,845.0 916.3,823.7 L977.6,707.4 Q988.7,686.1 1010.4,696.5 L1128.6,753.0 Q1150.3,763.4 1156.2,786.6 Z"/><path class="seam-l" d="M1208.6,992.4 Q1214.5,1015.7 1191.8,1023.4 L1062.7,1067.3 Q1040.0,1075.0 1016.3,1078.8 L942.7,1090.6 Q919.0,1094.4 917.7,1070.4 L906.5,869.0 Q905.1,845.0 916.3,823.7 L977.6,707.4 Q988.7,686.1 1010.4,696.5 L1128.6,753.0 Q1150.3,763.4 1156.2,786.6 Z"/><path class="seam-g" d="M1590.6,727.8 L1590.0,730.0 L1485.0,861.3 Q1470.0,880.0 1449.5,892.5 L1310.5,977.5 Q1290.0,990.0 1267.3,997.7 L1237.2,1007.9 Q1214.5,1015.7 1208.6,992.4 L1156.2,786.6 Q1150.3,763.4 1172.6,754.5 L1391.6,666.9 Q1413.8,658.0 1436.2,666.8 Z"/><path class="seam-l" d="M1590.6,727.8 L1590.0,730.0 L1485.0,861.3 Q1470.0,880.0 1449.5,892.5 L1310.5,977.5 Q1290.0,990.0 1267.3,997.7 L1237.2,1007.9 Q1214.5,1015.7 1208.6,992.4 L1156.2,786.6 Q1150.3,763.4 1172.6,754.5 L1391.6,666.9 Q1413.8,658.0 1436.2,666.8 Z"/></g>
+      <g id="gates"><g class="gate"><path class="gcase" d="M270.2,147.1 L329.3,136.6"/><path class="groa" d="M270.2,147.1 L329.3,136.6"/></g><g class="gate"><path class="gcase" d="M380.8,379.7 L406.2,325.3"/><path class="groa" d="M380.8,379.7 L406.2,325.3"/></g><g class="gate"><path class="gcase" d="M591.2,145.4 L531.8,137.4"/><path class="groa" d="M591.2,145.4 L531.8,137.4"/></g><g class="gate"><path class="gcase" d="M513.5,376.5 L478.7,327.7"/><path class="groa" d="M513.5,376.5 L478.7,327.7"/></g><g class="gate"><path class="gcase" d="M152.4,394.0 L139.5,335.4"/><path class="groa" d="M152.4,394.0 L139.5,335.4"/></g><g class="gate"><path class="gcase" d="M842.5,161.2 L892.1,195.0"/><path class="groa" d="M842.5,161.2 L892.1,195.0"/></g><g class="gate"><path class="gcase" d="M1071.5,509.1 L1026.6,469.2"/><path class="groa" d="M1071.5,509.1 L1026.6,469.2"/></g><g class="gate"><path class="gcase" d="M1085.6,189.2 L1032.0,216.0"/><path class="groa" d="M1085.6,189.2 L1032.0,216.0"/></g><g class="gate"><path class="gcase" d="M807.4,469.4 L859.8,440.1"/><path class="groa" d="M807.4,469.4 L859.8,440.1"/></g><g class="gate"><path class="gcase" d="M915.7,617.1 L938.6,561.7"/><path class="groa" d="M915.7,617.1 L938.6,561.7"/></g><g class="gate"><path class="gcase" d="M1491.2,720.8 L1513.3,665.0"/><path class="groa" d="M1491.2,720.8 L1513.3,665.0"/></g><g class="gate"><path class="gcase" d="M1322.2,536.8 L1376.3,510.8"/><path class="groa" d="M1322.2,536.8 L1376.3,510.8"/></g><g class="gate"><path class="gcase" d="M1442.0,203.5 L1482.7,247.6"/><path class="groa" d="M1442.0,203.5 L1482.7,247.6"/></g><g class="gate"><path class="gcase" d="M223.5,671.2 L251.1,724.5"/><path class="groa" d="M223.5,671.2 L251.1,724.5"/></g><g class="gate"><path class="gcase" d="M566.9,987.7 L511.0,965.9"/><path class="groa" d="M566.9,987.7 L511.0,965.9"/></g><g class="gate"><path class="gcase" d="M541.4,602.2 L500.1,645.7"/><path class="groa" d="M541.4,602.2 L500.1,645.7"/></g><g class="gate"><path class="gcase" d="M604.6,771.7 L544.6,774.2"/><path class="groa" d="M604.6,771.7 L544.6,774.2"/></g><g class="gate"><path class="gcase" d="M1211.5,882.1 L1153.3,896.9"/><path class="groa" d="M1211.5,882.1 L1153.3,896.9"/></g><g class="gate"><path class="gcase" d="M882.1,971.3 L942.0,968.0"/><path class="groa" d="M882.1,971.3 L942.0,968.0"/></g><g class="gate"><path class="gcase" d="M1082.5,697.7 L1056.6,751.8"/><path class="groa" d="M1082.5,697.7 L1056.6,751.8"/></g><g class="gate"><path class="gcase" d="M920.4,751.6 L973.5,779.5"/><path class="groa" d="M920.4,751.6 L973.5,779.5"/></g><g class="gate"><path class="gcase" d="M1270.9,682.8 L1293.2,738.5"/><path class="groa" d="M1270.9,682.8 L1293.2,738.5"/></g><g class="gate"><path class="gcase" d="M493.0,476.6 L433.2,481.4"/><path class="groa" d="M493.0,476.6 L433.2,481.4"/></g><g class="gate"><path class="gcase" d="M1001.8,-5.8 L941.8,-8.0"/><path class="groa" d="M1001.8,-5.8 L941.8,-8.0"/></g><g class="gate"><path class="gcase" d="M649.6,356.4 L651.5,296.4"/><path class="groa" d="M649.6,356.4 L651.5,296.4"/></g><g class="gate"><path class="gcase" d="M739.2,829.9 L744.7,889.7"/><path class="groa" d="M739.2,829.9 L744.7,889.7"/></g><g class="gate"><path class="gcase" d="M1218.1,354.4 L1213.5,414.2"/><path class="groa" d="M1218.1,354.4 L1213.5,414.2"/></g><g class="gate"><path class="gcase" d="M942.4,654.7 L997.5,630.8"/><path class="groa" d="M942.4,654.7 L997.5,630.8"/></g><g class="gate"><path class="gcase" d="M744.8,654.3 L728.8,596.4"/><path class="groa" d="M744.8,654.3 L728.8,596.4"/></g></g>
+      <g id="hl2"></g>
+      <g id="hl"></g>
+      <g id="blds"><g class="bldg click" data-b="教堂" data-d="墓园" data-cx="132.1" data-cy="215.2"><rect class="box" x="113.5" y="196.6" width="37.2" height="37.2" rx="6.6"/><g transform="translate(132.1,215.2) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 2.6 V7"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M9.4 4.8 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M6.2 20.6 V11.4 L12 6.6 L17.8 11.4 V20.6 Z"/></g><rect class="hit" x="96.1" y="179.2" width="72.0" height="72.0"/></g><g class="bldg click" data-b="旅馆" data-d="坡顶" data-cx="378.9" data-cy="140.1"><rect class="box" x="361.4" y="122.6" width="35.0" height="35.0" rx="6.2"/><g transform="translate(378.9,140.1) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 19.4 V10.2"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 15.4 H20.6 V19.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M6.4 15.4 V12.2 H10.8 V15.4"/></g><rect class="hit" x="345.0" y="106.2" width="67.7" height="67.7"/></g><g class="bldg click" data-b="教堂" data-d="坡顶" data-cx="484.5" data-cy="140.1"><rect class="box" x="467.0" y="122.6" width="35.0" height="35.0" rx="6.2"/><g transform="translate(484.5,140.1) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 2.6 V7"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M9.4 4.8 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M6.2 20.6 V11.4 L12 6.6 L17.8 11.4 V20.6 Z"/></g><rect class="hit" x="450.6" y="106.2" width="67.7" height="67.7"/></g><g class="bldg click" data-b="咖啡馆" data-d="石板巷" data-cx="724.7" data-cy="149.6"><rect class="box" x="706.1" y="131.0" width="37.2" height="37.2" rx="6.6"/><g transform="translate(724.7,149.6) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.8 8.2 H15.6 V13.6 A3.8 3.8 0 0 1 11.8 17.4 H8.6 A3.8 3.8 0 0 1 4.8 13.6 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M15.6 9.8 H18.4 A2.2 2.2 0 0 1 18.4 14.2 H15.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.6 20.4 H17"/></g><rect class="hit" x="688.7" y="113.6" width="72.0" height="72.0"/></g><g class="bldg click" data-b="报社" data-d="大拱门" data-cx="953.4" data-cy="373.5"><rect class="box" x="934.8" y="354.9" width="37.2" height="37.2" rx="6.6"/><g transform="translate(953.4,373.5) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.4 5.2 H17.4 V19.2 H4.4 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M7.2 9 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M7.2 12.2 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M7.2 15.4 H11.8"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M17.4 8.6 H20 V17.4 A1.8 1.8 0 0 1 18.2 19.2"/></g><rect class="hit" x="917.4" y="337.5" width="72.0" height="72.0"/></g><g class="bldg sp click" data-b="警察局" data-d="车站" data-cx="1212.0" data-cy="177.8"><rect class="box" x="1194.5" y="160.3" width="35.0" height="35.0" rx="6.2"/><g transform="translate(1212.0,177.8) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 3.6 L19.4 6.4 V11.6 C19.4 16.2 15.9 19.2 12 20.6 C8.1 19.2 4.6 16.2 4.6 11.6 V6.4 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M9.4 11.6 L11.4 13.6 L15 9.8"/></g><rect class="hit" x="1178.2" y="143.9" width="67.7" height="67.7"/></g><g class="bldg click" data-b="报社" data-d="车站" data-cx="1317.6" data-cy="177.8"><rect class="box" x="1300.1" y="160.3" width="35.0" height="35.0" rx="6.2"/><g transform="translate(1317.6,177.8) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.4 5.2 H17.4 V19.2 H4.4 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M7.2 9 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M7.2 12.2 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M7.2 15.4 H11.8"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M17.4 8.6 H20 V17.4 A1.8 1.8 0 0 1 18.2 19.2"/></g><rect class="hit" x="1283.8" y="143.9" width="67.7" height="67.7"/></g><g class="bldg click" data-b="医院" data-d="新城" data-cx="1434.0" data-cy="456.9"><rect class="box" x="1416.6" y="439.4" width="35.0" height="35.0" rx="6.2"/><g transform="translate(1434.0,456.9) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 4.2 V19.8"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 12 H19.8"/></g><rect class="hit" x="1400.2" y="423.0" width="67.7" height="67.7"/></g><g class="bldg sp click" data-b="监狱" data-d="新城" data-cx="1539.6" data-cy="456.9"><rect class="box" x="1522.2" y="439.4" width="35.0" height="35.0" rx="6.2"/><g transform="translate(1539.6,456.9) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M5 3.4 V20.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M10 3.4 V20.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M15 3.4 V20.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M20 3.4 V20.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 8.2 H21.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 15.6 H21.6"/></g><rect class="hit" x="1505.8" y="423.0" width="67.7" height="67.7"/></g><g class="bldg click" data-b="仓库" data-d="烟囱区" data-cx="154.4" data-cy="577.6"><rect class="box" x="135.8" y="559.0" width="37.2" height="37.2" rx="6.6"/><g transform="translate(154.4,577.6) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 4.4 L19.8 8.4 V18.2 L12 22.2 L4.2 18.2 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 12.4 L19.8 8.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 12.4 V22.2"/></g><rect class="hit" x="118.4" y="541.6" width="72.0" height="72.0"/></g><g class="bldg sp click" data-b="市政厅" data-d="钟楼" data-cx="583.8" data-cy="518.7"><rect class="box" x="566.4" y="501.2" width="35.0" height="35.0" rx="6.2"/><g transform="translate(583.8,518.7) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3 11 L12 4.6 L21 11"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M5.5 11 V18.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 11 V18.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M18.5 11 V18.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3 19 H21"/></g><rect class="hit" x="550.0" y="484.8" width="67.7" height="67.7"/></g><g class="bldg click" data-b="教堂" data-d="钟楼" data-cx="689.4" data-cy="518.7"><rect class="box" x="672.0" y="501.2" width="35.0" height="35.0" rx="6.2"/><g transform="translate(689.4,518.7) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 2.6 V7"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M9.4 4.8 H14.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M6.2 20.6 V11.4 L12 6.6 L17.8 11.4 V20.6 Z"/></g><rect class="hit" x="655.6" y="484.8" width="67.7" height="67.7"/></g><g class="bldg click" data-b="仓库" data-d="河湾" data-cx="380.0" data-cy="864.8"><rect class="box" x="361.4" y="846.2" width="37.2" height="37.2" rx="6.6"/><g transform="translate(380.0,864.8) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 4.4 L19.8 8.4 V18.2 L12 22.2 L4.2 18.2 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 12.4 L19.8 8.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 12.4 V22.2"/></g><rect class="hit" x="344.0" y="828.8" width="72.0" height="72.0"/></g><g class="bldg click" data-b="医院" data-d="铁桥" data-cx="809.5" data-cy="761.7"><rect class="box" x="790.9" y="743.1" width="37.2" height="37.2" rx="6.6"/><g transform="translate(809.5,761.7) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 4.2 V19.8"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 12 H19.8"/></g><rect class="hit" x="773.5" y="725.7" width="72.0" height="72.0"/></g><g class="bldg click" data-b="仓库" data-d="货场" data-cx="1188.2" data-cy="606.4"><rect class="box" x="1169.6" y="587.8" width="37.2" height="37.2" rx="6.6"/><g transform="translate(1188.2,606.4) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 4.4 L19.8 8.4 V18.2 L12 22.2 L4.2 18.2 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 12.4 L19.8 8.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 12.4 V22.2"/></g><rect class="hit" x="1152.2" y="570.4" width="72.0" height="72.0"/></g><g class="bldg click" data-b="仓库" data-d="码头" data-cx="714.9" data-cy="1016.1"><rect class="box" x="697.4" y="998.6" width="35.0" height="35.0" rx="6.2"/><g transform="translate(714.9,1016.1) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 4.4 L19.8 8.4 V18.2 L12 22.2 L4.2 18.2 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 12.4 L19.8 8.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 12.4 V22.2"/></g><rect class="hit" x="681.0" y="982.3" width="67.7" height="67.7"/></g><g class="bldg click" data-b="旅馆" data-d="码头" data-cx="820.5" data-cy="1016.1"><rect class="box" x="803.0" y="998.6" width="35.0" height="35.0" rx="6.2"/><g transform="translate(820.5,1016.1) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 19.4 V10.2"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 15.4 H20.6 V19.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M6.4 15.4 V12.2 H10.8 V15.4"/></g><rect class="hit" x="786.6" y="982.3" width="67.7" height="67.7"/></g><g class="bldg click" data-b="咖啡馆" data-d="渔市" data-cx="1048.0" data-cy="951.0"><rect class="box" x="1029.4" y="932.4" width="37.2" height="37.2" rx="6.6"/><g transform="translate(1048.0,951.0) scale(1.200) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.8 8.2 H15.6 V13.6 A3.8 3.8 0 0 1 11.8 17.4 H8.6 A3.8 3.8 0 0 1 4.8 13.6 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M15.6 9.8 H18.4 A2.2 2.2 0 0 1 18.4 14.2 H15.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.6 20.4 H17"/></g><rect class="hit" x="1012.0" y="915.0" width="72.0" height="72.0"/></g><g class="bldg click" data-b="咖啡馆" data-d="滨海道" data-cx="1261.1" data-cy="862.6"><rect class="box" x="1243.6" y="845.1" width="35.0" height="35.0" rx="6.2"/><g transform="translate(1261.1,862.6) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.8 8.2 H15.6 V13.6 A3.8 3.8 0 0 1 11.8 17.4 H8.6 A3.8 3.8 0 0 1 4.8 13.6 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M15.6 9.8 H18.4 A2.2 2.2 0 0 1 18.4 14.2 H15.6"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.6 20.4 H17"/></g><rect class="hit" x="1227.3" y="828.7" width="67.7" height="67.7"/></g><g class="bldg click" data-b="旅馆" data-d="滨海道" data-cx="1366.7" data-cy="862.6"><rect class="box" x="1349.2" y="845.1" width="35.0" height="35.0" rx="6.2"/><g transform="translate(1366.7,862.6) scale(1.128) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 19.4 V10.2"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3.4 15.4 H20.6 V19.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M6.4 15.4 V12.2 H10.8 V15.4"/></g><rect class="hit" x="1332.9" y="828.7" width="67.7" height="67.7"/></g></g>
+      <g id="labels"><g class="lg" data-id="墓园" style="pointer-events:none"><text class="rn" x="132.1" y="162.4" style="font-size:1.6875em">墓园</text><g class="dens" transform="translate(132.1,181.6)"><circle cx="0.0" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="墓园" data-b="教堂" x="132.1" y="251.2" style="font-size:1.0050em">教堂</text><g class="lg" data-id="坡顶" style="pointer-events:none"><text class="rn" x="431.7" y="87.3" style="font-size:1.6875em">坡顶</text><g class="dens" transform="translate(431.7,106.5)"><circle cx="-6.8" cy="0" r="3.7" class="on"/><circle cx="6.8" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="坡顶" data-b="旅馆" x="378.9" y="174.9" style="font-size:0.9450em">旅馆</text><text class="bs" data-d="坡顶" data-b="教堂" x="484.5" y="174.9" style="font-size:0.9450em">教堂</text><g class="lg" data-id="石板巷" style="pointer-events:none"><text class="rn" x="724.7" y="96.8" style="font-size:1.6875em">石板巷</text><g class="dens" transform="translate(724.7,116.0)"><circle cx="-6.8" cy="0" r="3.7" class="on"/><circle cx="6.8" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="石板巷" data-b="咖啡馆" x="724.7" y="185.6" style="font-size:1.0050em">咖啡馆</text><g class="lg" data-id="大拱门" style="pointer-events:none"><text class="rn" x="953.4" y="320.7" style="font-size:1.6875em">大拱门</text><g class="dens" transform="translate(953.4,339.9)"><circle cx="-13.7" cy="0" r="3.7" class="on"/><circle cx="0.0" cy="0" r="3.7" class="on"/><circle cx="13.7" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="大拱门" data-b="报社" x="953.4" y="409.5" style="font-size:1.0050em">报社</text><g class="lg" data-id="车站" style="pointer-events:none"><text class="rn" x="1264.8" y="125.0" style="font-size:1.6875em">车站</text><g class="dens" transform="translate(1264.8,144.2)"><circle cx="-20.5" cy="0" r="3.7" class="on"/><circle cx="-6.8" cy="0" r="3.7" class="on"/><circle cx="6.8" cy="0" r="3.7" class="on"/><circle cx="20.5" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="车站" data-b="警察局" x="1212.0" y="212.6" style="font-size:0.9450em">警察局</text><text class="bs" data-d="车站" data-b="报社" x="1317.6" y="212.6" style="font-size:0.9450em">报社</text><g class="lg" data-id="新城" style="pointer-events:none"><text class="rn" x="1486.8" y="404.1" style="font-size:1.6875em">新城</text><g class="dens" transform="translate(1486.8,423.3)"><circle cx="-6.8" cy="0" r="3.7" class="on"/><circle cx="6.8" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="新城" data-b="医院" x="1434.0" y="491.7" style="font-size:0.9450em">医院</text><text class="bs" data-d="新城" data-b="监狱" x="1539.6" y="491.7" style="font-size:0.9450em">监狱</text><g class="lg" data-id="烟囱区" style="pointer-events:none"><text class="rn" x="154.4" y="524.8" style="font-size:1.6875em">烟囱区</text><g class="dens" transform="translate(154.4,544.0)"><circle cx="0.0" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="烟囱区" data-b="仓库" x="154.4" y="613.6" style="font-size:1.0050em">仓库</text><g class="lg" data-id="钟楼" style="pointer-events:none"><text class="rn" x="636.6" y="465.9" style="font-size:1.6875em">钟楼</text><g class="dens" transform="translate(636.6,485.1)"><circle cx="-13.7" cy="0" r="3.7" class="on"/><circle cx="0.0" cy="0" r="3.7" class="on"/><circle cx="13.7" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="钟楼" data-b="市政厅" x="583.8" y="553.5" style="font-size:0.9450em">市政厅</text><text class="bs" data-d="钟楼" data-b="教堂" x="689.4" y="553.5" style="font-size:0.9450em">教堂</text><g class="lg" data-id="河湾" style="pointer-events:none"><text class="rn" x="380.0" y="812.0" style="font-size:1.6875em">河湾</text><g class="dens" transform="translate(380.0,831.2)"><circle cx="0.0" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="河湾" data-b="仓库" x="380.0" y="900.8" style="font-size:1.0050em">仓库</text><g class="lg" data-id="铁桥" style="pointer-events:none"><text class="rn" x="809.5" y="708.9" style="font-size:1.6875em">铁桥</text><g class="dens" transform="translate(809.5,728.1)"><circle cx="-6.8" cy="0" r="3.7" class="on"/><circle cx="6.8" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="铁桥" data-b="医院" x="809.5" y="797.7" style="font-size:1.0050em">医院</text><g class="lg" data-id="货场" style="pointer-events:none"><text class="rn" x="1188.2" y="553.6" style="font-size:1.6875em">货场</text><g class="dens" transform="translate(1188.2,572.8)"><circle cx="0.0" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="货场" data-b="仓库" x="1188.2" y="642.4" style="font-size:1.0050em">仓库</text><g class="lg" data-id="码头" style="pointer-events:none"><text class="rn" x="767.7" y="963.3" style="font-size:1.6875em">码头</text><g class="dens" transform="translate(767.7,982.5)"><circle cx="-13.7" cy="0" r="3.7" class="on"/><circle cx="0.0" cy="0" r="3.7" class="on"/><circle cx="13.7" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="码头" data-b="仓库" x="714.9" y="1050.9" style="font-size:0.9450em">仓库</text><text class="bs" data-d="码头" data-b="旅馆" x="820.5" y="1050.9" style="font-size:0.9450em">旅馆</text><g class="lg" data-id="渔市" style="pointer-events:none"><text class="rn" x="1048.0" y="898.2" style="font-size:1.6875em">渔市</text><g class="dens" transform="translate(1048.0,917.4)"><circle cx="-13.7" cy="0" r="3.7" class="on"/><circle cx="0.0" cy="0" r="3.7" class="on"/><circle cx="13.7" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="渔市" data-b="咖啡馆" x="1048.0" y="987.0" style="font-size:1.0050em">咖啡馆</text><g class="lg" data-id="滨海道" style="pointer-events:none"><text class="rn" x="1313.9" y="809.8" style="font-size:1.6875em">滨海道</text><g class="dens" transform="translate(1313.9,829.0)"><circle cx="-6.8" cy="0" r="3.7" class="on"/><circle cx="6.8" cy="0" r="3.7" class="on"/></g></g><text class="bs" data-d="滨海道" data-b="咖啡馆" x="1261.1" y="897.4" style="font-size:0.9450em">咖啡馆</text><text class="bs" data-d="滨海道" data-b="旅馆" x="1366.7" y="897.4" style="font-size:0.9450em">旅馆</text></g>
+      <g id="dists"></g>
+      <path class="wave" d="M1430,1085 q30.0,-7 60.0,0 t60.0,0"/><path class="wave" d="M1190,1128 q25.0,-7 50.0,0 t50.0,0"/><path class="wave" d="M950,1090 q20.0,-7 40.0,0 t40.0,0"/><path class="wave" d="M690,1122 q27.5,-7 55.0,0 t55.0,0"/><path class="wave" d="M420,1085 q17.5,-7 35.0,0 t35.0,0"/><path class="wave" d="M200,1040 q20.0,-7 40.0,0 t40.0,0"/>
+      <g transform="translate(1530,1052)" opacity=".8">
+        <circle class="compass" cx="0" cy="0" r="24" stroke-width="1.2"/>
+        <path d="M0,-28 L6,0 L0,7 L-6,0 Z" fill="currentColor" opacity=".8" style="color:var(--ink2)"/>
+        <text class="compass-txt" x="0" y="-35">N</text>
+      </g>
+    </svg>
+  </div>
+
+  <aside>
+    <div class="hint">点地图上的区，或点上方按钮。<b>再点一次同一个区可取消</b>——结果显示在下面，不需要把鼠标停住。点建筑图标可看它的效果。</div>
+    <div id="detail"></div>
+
+    <div class="legend">
+      <h3>四个记号 + 9 种建筑</h3>
+      <div class="row"><span class="k">容量</span>
+        <span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span>
+        <span><b>4 格</b>　车站（人口密集 ＋ 报社）</span></div>
+      <div class="row"><span class="k"></span>
+        <span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i></span>
+        <span><b>3 格</b>　钟楼 · 码头 · 渔市 · 大拱门</span></div>
+      <div class="row"><span class="k"></span>
+        <span class="dots"><i class="on"></i><i class="on"></i></span>
+        <span><b>2 格</b>　坡顶 · 石板巷 · 新城 · 铁桥 · 滨海道</span></div>
+      <div class="row"><span class="k"></span>
+        <span class="dots"><i class="on"></i></span>
+        <span><b>1 格</b>　墓园 · 烟囱区 · 河湾 · 货场</span></div>
+      <div class="row"><span class="k"></span>
+        <span class="ic"></span>
+        <span style="color:var(--ink2)">每宣讲／恐吓一次消耗 1 格；<b>0 格时仍可做，但只推动 ±1</b>。全城共 30 格，双方共用</span></div>
+      <div class="row"><span class="k">门</span>
+        <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h7M16 12h7" stroke="currentColor" stroke-width="1.8" fill="none" style="color:var(--wall)"/><path d="M12 3v18" stroke="currentColor" stroke-width="3" fill="none" style="color:var(--road)"/></svg></span>
+        <span>只有<b>墙上开口</b>的地方能走过去。没开口＝过不去，不存在翻墙</span></div>
+      <div class="row"><span class="k">建筑</span>
+        <span class="ic"><g class="bldgi" data-cx="13.0" data-cy="13.0"><rect class="box" x="0.3" y="0.3" width="25.4" height="25.4" rx="4.5"/><g transform="translate(13.0,13.0) scale(0.820) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 4.4 L19.8 8.4 V18.2 L12 22.2 L4.2 18.2 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M4.2 8.4 L12 12.4 L19.8 8.4"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 12.4 V22.2"/></g></g></span>
+        <span>浅色＝普通建筑（医院 教堂 报社 咖啡馆 仓库 旅馆），可被炸毁</span></div>
+      <div class="row"><span class="k"></span>
+        <span class="ic"><g class="bldgi sp" data-cx="13.0" data-cy="13.0"><rect class="box" x="0.3" y="0.3" width="25.4" height="25.4" rx="4.5"/><g transform="translate(13.0,13.0) scale(0.820) translate(-12,-12)"><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M12 3.6 L19.4 6.4 V11.6 C19.4 16.2 15.9 19.2 12 20.6 C8.1 19.2 4.6 16.2 4.6 11.6 V6.4 Z"/><path stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M9.4 11.6 L11.4 13.6 L15 9.8"/></g></g></span>
+        <span>黑底＝特殊建筑（市政厅 警察局 监狱），全城各一座；不可炸，窝点不能设在这些区</span></div>
+      <div class="row"><span class="k">距离</span>
+        <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.1" style="color:var(--ink2)"/><text x="12" y="16" text-anchor="middle" font-size="10.5" font-family="Roboto, Arial, sans-serif" fill="currentColor" style="color:var(--accent)">3</text></svg></span>
+        <span>选中一个区后，其它区会标出<b>步数</b>；同区＝0</span></div>
+    </div>
+  </aside>
+</div>
+
+<section class="notes">
+  <div><span class="num">01</span><h3>区只回答一个问题：这里还有多少人听你说话</h3>
+    <p>区不给加成、不限制进出、不强制任何人明置。它只有一个可见属性——<b>舆论容量</b>：这个区还能被宣讲或恐吓几次。人越多、越有媒体，格数越多；格数用光后，再喊只值 1 点。</p></div>
+  <div><span class="num">02</span><h3>功能都在建筑里</h3>
+    <p>玩家只需要记 <b>9 种建筑</b>（6 类通用 + 3 座独特），不用记 14 个区各自的规则。建筑是「类型」不是「个体」——城里四座仓库，规则完全一样。点地图上的建筑图标可看它的效果。</p></div>
+  <div><span class="num">03</span><h3>特殊建筑不设窝点</h3>
+    <p>市政厅、警察局、监狱合称<b>特殊建筑</b>，其余为普通建筑。黑方的<b>窝点不能设在这三个区</b>——在警方的永久监狱隔壁开一个黑牢，既不合直觉，也让押送失去意义。</p></div>
+  <div><span class="num">04</span><h3>最强的格子同时最矛盾</h3>
+    <p><b>货场</b>：六条街在此碰头，却是全城最安静的地方之一。交通价值最高，目击者最少。<b>钟楼</b>：市政厅所在地，到任何区最多 3 步——六个方向都能来人。</p></div>
+</section>
+
+<footer>
+  本图为设计草案，用于规则讨论，不是最终美术。区界由几何算法生成后人工指定属性，不代表真实地理比例。<br>
+  <b>14 区 · 29 条街 · 图直径 5 步 · 20 座建筑（3 特殊 ＋ 17 普通）· 舆论容量全城 30 格</b>。<br>
+  <b>北岸 21 格，南岸 9 格</b>——南岸是黑方更容易活动的半城，警方要在南岸拉票，得靠「人少的地方喊不动」这条规则自己去体会。
+</footer>
+</div>
+
+<script>
+const R={"墓园": {"zh": "墓园", "dense": "稀疏", "cap": 1, "one": "城西的坟地，围墙很高。", "why": "只有两条路进出，是全图度数最低的区。**它是个口袋**——适合藏东西，不适合跑。", "bldg": ["教堂"], "adj": ["坡顶", "烟囱区"], "pos": [132, 184], "dpos": [132, 126]}, "坡顶": {"zh": "坡顶", "dense": "一般", "cap": 2, "one": "山坡上的住宅，往下看得到半个城。", "why": "西部的制高点，也是西部的教堂。往南一步是烟囱区，往东一步是钟楼——**它是从西边摸进市中心的必经之路**。", "bldg": ["旅馆", "教堂"], "adj": ["墓园", "烟囱区", "石板巷", "钟楼"], "pos": [432, 109], "dpos": [432, 51]}, "石板巷": {"zh": "石板巷", "dense": "一般", "cap": 2, "one": "老城里最窄的一片巷子。", "why": "四条路全通向老城要害：北去墓园、西去坡顶与烟囱区、东去大拱门、南去钟楼。**旧城的一切调动都要经过这里**，而它只是一条巷子。", "bldg": ["咖啡馆"], "adj": ["坡顶", "大拱门", "车站", "钟楼"], "pos": [725, 118], "dpos": [725, 61]}, "大拱门": {"zh": "大拱门", "dense": "一般", "cap": 3, "one": "老城墙唯一还立着的那道门。", "why": "报社在此，所以它是**全城最快把一个人钉在报纸上的地方**。五条街穿过它，东西向的车马都走这道门。", "bldg": ["报社"], "adj": ["石板巷", "货场", "车站", "钟楼", "铁桥"], "pos": [953, 342], "dpos": [953, 285]}, "车站": {"zh": "车站", "dense": "密集", "cap": 4, "one": "铁路总站，人来人往。", "why": "警察局在这里，警方每次出击都要从这儿出发、也随时可能被堵在这儿。**四条街，其中一条直通新城（监狱）**。", "bldg": ["警察局", "报社"], "adj": ["大拱门", "新城", "石板巷", "货场"], "pos": [1265, 147], "dpos": [1265, 89]}, "新城": {"zh": "新城", "dense": "一般", "cap": 2, "one": "新开发的住宅区，路修得很直。", "why": "**监狱在这里。** 教父一旦被押到这儿，警方立刻获胜——所以从这里到钟楼的三步，是全局最贵的三步。它只有三个出口，是地图的边缘。", "bldg": ["医院", "监狱"], "adj": ["滨海道", "货场", "车站"], "pos": [1487, 426], "dpos": [1487, 368]}, "烟囱区": {"zh": "烟囱区", "dense": "稀疏", "cap": 1, "one": "工厂与高炉，白烟不断。", "why": "荒、远、没人。离市中心三步，是黑方最外围的落脚点——但它的四条路里有一条直通钟楼，所以也最容易被顺路撞见。", "bldg": ["仓库"], "adj": ["坡顶", "墓园", "河湾", "钟楼"], "pos": [154, 546], "dpos": [154, 489]}, "钟楼": {"zh": "钟楼", "dense": "密集", "cap": 3, "one": "老城中心，全城都听得见这里的钟。", "why": "市政厅就在这里。**六条街在此交汇，到任何一区最多 3 步**——它在正中央，所以六个方向都能来人。市长在这里，而这里没有一条能守住的街。", "bldg": ["市政厅", "教堂"], "adj": ["坡顶", "大拱门", "河湾", "烟囱区", "石板巷", "铁桥"], "pos": [637, 487], "dpos": [637, 430]}, "河湾": {"zh": "河湾", "dense": "稀疏", "cap": 1, "one": "河道拐弯处的荒滩。", "why": "西南的死角。四条窄路，其中三条通向别人家的地盘。**这里不生产价值，只转移价值。**", "bldg": ["仓库"], "adj": ["烟囱区", "码头", "钟楼", "铁桥"], "pos": [380, 834], "dpos": [380, 776]}, "铁桥": {"zh": "铁桥", "dense": "一般", "cap": 2, "one": "跨过河口的那座桥。", "why": "南北向唯一的咽喉，医院也在桥头。**六条街在这里打结**——谁想从北边下到南岸，几乎都要过桥。", "bldg": ["医院"], "adj": ["大拱门", "河湾", "渔市", "码头", "货场", "钟楼"], "pos": [810, 730], "dpos": [810, 673]}, "货场": {"zh": "货场", "dense": "稀疏", "cap": 1, "one": "铁路货运场，夜里一个人也没有。", "why": "**六条街在这里碰头，却是全城最安静的地方之一。** 本图最矛盾的一格：交通价值最高，目击者最少。", "bldg": ["仓库"], "adj": ["大拱门", "新城", "渔市", "滨海道", "车站", "铁桥"], "pos": [1188, 575], "dpos": [1188, 518]}, "码头": {"zh": "码头", "dense": "密集", "cap": 3, "one": "装卸工、货船、吊机。", "why": "南岸枢纽，旅馆与仓库都在这儿。人多、货多、路多——**黑方最容易混进去的地方，也是警方最容易白跑一趟的地方**。", "bldg": ["仓库", "旅馆"], "adj": ["河湾", "渔市", "铁桥"], "pos": [768, 985], "dpos": [768, 927]}, "渔市": {"zh": "渔市", "dense": "密集", "cap": 3, "one": "清晨最吵的地方。", "why": "白天人挤人，天一黑就空了。四条路把南岸串起来，**是南岸唯一能换乘的位置**。", "bldg": ["咖啡馆"], "adj": ["滨海道", "码头", "货场", "铁桥"], "pos": [1048, 920], "dpos": [1048, 862]}, "滨海道": {"zh": "滨海道", "dense": "一般", "cap": 2, "one": "沿海那条长街。", "why": "东南的长街，东接新城（监狱）、西接码头。三条路，其中一条直接通向监狱。**押送教父的最后一程多半走这里。**", "bldg": ["咖啡馆", "旅馆"], "adj": ["新城", "渔市", "货场"], "pos": [1314, 831], "dpos": [1314, 774]}}, ORDER=["墓园", "坡顶", "石板巷", "大拱门", "车站", "新城", "烟囱区", "钟楼", "河湾", "铁桥", "货场", "码头", "渔市", "滨海道"];
+const map=document.getElementById('map'), box=document.getElementById('detail');
+const DN={'密集':'d1','一般':'d2','稀疏':'d3'};
+const BLDG={
+ '市政厅':'**特殊建筑**。市长在本区时**不能被监视**——所以狙击打不到他。任何针对市长的攻击**伤害 −1**，且警方立即得知攻击者所在区。**进入即明置**；**本区黑方不能宣讲或恐吓**。',
+ '警察局':'**特殊建筑**。**临时囚禁地**：被制伏的黑方角色可被押到这里，黑方可救援。**进入即明置**；**本区黑方不能宣讲或恐吓**。',
+ '监狱':'**特殊建筑**。**永久囚禁地**。黑方角色被囚禁在此即**永久移出游戏**；教父被囚禁在此，警方立即获胜。**不可救援**。进入即明置。',
+ '医院':'**普通建筑**。**自愈**：花费**一整次激活**（该回合不能移动、不能做别的事），把自己回复到上限（**不恢复上限**）。不阻止任何攻击。',
+ '教堂':'**普通建筑**。**避难**：本区内处于**昏迷**或**被制伏**的角色**不能被处决**。想杀，得先把人拖出教堂。',
+ '报社':'**普通建筑**。本区**舆论容量 +1**。报社是扩音器——它不产生新动作，只让这个地方喊得更久。',
+ '咖啡馆':'**普通建筑**。**打听**：指定一个区，得知该区**有几个敌人**（不知是谁）。',
+ '仓库':'**普通建筑**。**取装备**：从仓库堆随机检视 **3** 件，取其中 1 件。',
+ '旅馆':'**普通建筑**。**过夜**：本轮结束时若仍在此区，自动**暗置**，并**中断所有针对自己的监视**。'
+};
+const BLDG_SPECIAL=['市政厅','警察局','监狱'];
+const SP=['市政厅','警察局','监狱'];
+
+function render(k){
+  const r=R[k];
+  const capTxt='<span class="tag">舆论容量 '+r.cap+' 格</span>';
+  box.innerHTML=capTxt+'<h2>'+k+'</h2>'+
+    '<div class="one">'+r.one+'</div><p>'+r.why.replace(/\*\*/g,'')+'</p>'+
+    '<div class="sub">区内建筑</div><div class="bl">'+
+      r.bldg.map(x=>'<span class="'+(SP.includes(x)?'sp':'')+'">'+x+'</span>').join('')+
+    '</div><div class="sub">相邻 '+r.adj.length+' 区</div><div class="adjl">'+r.adj.join('　')+'</div>';
+}
+/* ---------- 选中态：全图只允许一个焦点 ---------- */
+function resetMark(){
+  map.classList.remove('mode-district','mode-building');
+  document.querySelectorAll('#fills .fill.on,.lg.on,.bldg.on,text.bs.on').forEach(el=>el.classList.remove('on'));
+  document.querySelectorAll('.bldg.sel').forEach(g=>g.classList.remove('sel'));
+  ['hl','hl2','dists'].forEach(i=>{const n=document.getElementById(i); if(n) n.innerHTML='';});
+  document.querySelectorAll('.chip').forEach(b=>b.setAttribute('aria-pressed','false'));
+}
+function focusDistrict(k){
+  resetMark();
+  map.classList.add('mode-district');
+  document.querySelectorAll('#fills .fill').forEach(p=>p.classList.toggle('on', p.dataset.id===k));
+  document.querySelectorAll('.lg').forEach(g=>g.classList.toggle('on', g.dataset.id===k));
+  document.querySelectorAll('#blds .bldg').forEach(g=>g.classList.toggle('on', g.dataset.d===k));
+  document.querySelectorAll('text.bs').forEach(x=>x.classList.toggle('on', x.dataset.d===k));
+}
+function focusBuilding(el){
+  resetMark();
+  map.classList.add('mode-building');
+  el.classList.add('sel');
+  const cap=document.querySelector('text.bs[data-d="'+el.dataset.d+'"][data-b="'+el.getAttribute('data-b')+'"]');
+  if(cap) cap.classList.add('on');
+  applyIconScale();
+}
+/* ---------- 图标随字号缩放 ---------- */
+function applyIconScale(){
+  const ts=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ts'))||1;
+  const touch=window.matchMedia('(max-width:820px)').matches;
+  const k=Math.max(0.9,Math.min(1.85,(1+(ts-1)*0.95)*(touch?1.12:1)));  /* 字号越大，图标越大；竖屏再放大一档 */
+  document.querySelectorAll('#blds .bldg').forEach(g=>{
+    const cx=+(g.dataset.cx||0), cy=+(g.dataset.cy||0);
+    const s=k*(g.classList.contains('sel')?1.32:1);
+    g.setAttribute('transform','translate('+cx+','+cy+') scale('+s.toFixed(3)+') translate('+(-cx)+','+(-cy)+')');
+  });
+}
+function showBldg(kind, el){
+  cur=null;
+  focusBuilding(el);
+  const sp=BLDG_SPECIAL.includes(kind);
+  box.innerHTML='<span class="tag'+(sp?' sp':'')+'">'+(sp?'特殊建筑':'普通建筑')+'</span>'+
+    '<h2>'+kind+'</h2>'+
+    '<div class="one">你点的是地图上的这一座。规则对所有同类建筑通用。</div>'+
+    '<div class="sub">规则</div>'+
+    '<p>'+BLDG[kind].split('**').join('')+'</p>'+
+    '<p style="color:var(--ink2)">以上与《规则书·草案 v0.3》第 12 章一致。</p>';
+}
+function clearAll(){
+  cur=null;
+  resetMark();
+  applyIconScale();
+  box.innerHTML='<div class="hint" style="margin:0">未选中。点地图或上方按钮查看一个区，点建筑图标查看它的效果。</div>';
+}
+function bfs(s){
+  const d={};d[s]=0;const q=[s];
+  while(q.length){const u=q.shift();for(const v of R[u].adj){if(d[v]===undefined){d[v]=d[u]+1;q.push(v);}}}
+  return d;
+}
+let cur=null;
+function select(k){
+  if(cur===k){cur=null;clearAll();return;}
+  cur=k;
+  focusDistrict(k);
+  applyIconScale();
+  const dd=q=>document.querySelector('#fills .fill[data-id="'+q+'"]').getAttribute('d');
+  document.getElementById('hl').innerHTML='<path d="'+dd(k)+'"/>';
+  document.getElementById('hl2').innerHTML=R[k].adj.map(a=>'<path d="'+dd(a)+'"/>').join('');
+  const d=bfs(k);let t='';
+  for(const o of ORDER){
+    if(o===k)continue;
+    const p=R[o].dpos||R[o].pos;
+    t+='<text class="dn" x="'+p[0]+'" y="'+p[1]+'">'+d[o]+'</text>';
+  }
+  document.getElementById('dists').innerHTML=t;
+  document.querySelectorAll('.chip').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===k)));
+  render(k);
+}
+const chips=document.getElementById('chips');
+for(const k of ORDER){
+  const b=document.createElement('button');
+  b.className='chip';b.type='button';b.dataset.id=k;
+  b.setAttribute('aria-pressed','false');
+  b.innerHTML='<span class="dot '+DN[R[k].dense]+'"></span>'+k;
+  b.addEventListener('click',()=>select(k));
+  chips.appendChild(b);
+}
+document.querySelectorAll('#blds .bldg[data-b]').forEach(el=>{
+  el.addEventListener('click',e=>{e.stopPropagation();showBldg(el.getAttribute('data-b'),el);});
+});
+document.querySelectorAll('#fills .fill').forEach(el=>el.addEventListener('click',()=>select(el.dataset.id)));
+document.getElementById('seabg').addEventListener('click',clearAll);
+document.querySelector('.land').addEventListener('click',e=>{if(e.target.classList.contains('land'))clearAll();});
+
+/* ---------- 显示设置：字号 + 对比度 ---------- */
+const store={
+  get(k){try{return localStorage.getItem('vt.'+k);}catch(e){return null;}},
+  set(k,v){try{localStorage.setItem('vt.'+k,v);}catch(e){}}
+};
+const qs=new URLSearchParams(location.search);
+const narrow=window.matchMedia('(max-width:820px)').matches;
+const savedTs=parseFloat(store.get('ts'));
+const ts=parseFloat(qs.get('ts'))||(isFinite(savedTs)?savedTs:(narrow?1.15:1));
+const ct=qs.get('contrast')||store.get('contrast')||'normal';
+
+function applyTs(v){
+  document.documentElement.style.setProperty('--ts',v);
+  document.querySelectorAll('#seg-ts button').forEach(b=>{
+    b.setAttribute('aria-pressed',String(parseFloat(b.dataset.ts)===v));
+  });
+  if(typeof applyIconScale==='function') applyIconScale();
+}
+function applyContrast(v){
+  document.documentElement.setAttribute('data-contrast', v==='high'?'high':'normal');
+  document.querySelectorAll('#seg-contrast button').forEach(b=>{
+    b.setAttribute('aria-pressed',String(b.dataset.c===v));
+  });
+}
+applyTs(ts); applyContrast(ct);
+
+const btn=document.getElementById('btn-set'), panel=document.getElementById('panel');
+function openPanel(o){panel.hidden=!o;btn.setAttribute('aria-expanded',String(o));}
+btn.addEventListener('click',()=>openPanel(panel.hidden));
+document.addEventListener('click',e=>{if(!e.target.closest('.setwrap'))openPanel(false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')openPanel(false);});
+document.querySelectorAll('#seg-ts button').forEach(b=>{
+  b.addEventListener('click',()=>{const v=parseFloat(b.dataset.ts);applyTs(v);store.set('ts',String(v));});
+});
+document.querySelectorAll('#seg-contrast button').forEach(b=>{
+  b.addEventListener('click',()=>{const v=b.dataset.c;applyContrast(v);store.set('contrast',v);});
+});
+
+clearAll();
+</script>
+</body>
+</html>

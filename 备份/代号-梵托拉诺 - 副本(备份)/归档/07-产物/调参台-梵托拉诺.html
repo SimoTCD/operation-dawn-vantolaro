@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>调参台 · 梵托拉诺</title>
+<script>
+/* 本页配色：自动 / 深 / 浅。
+   放在 head 里、样式表之前跑 —— 等 body 画出来时 data-theme 已经定好，
+   不会先闪一下深色再跳成浅色。「自动」就是跟随系统，系统换了实时跟。 */
+(function () {
+  var KEY = 'vt_tool_theme';
+  var pref = 'auto';
+  try { pref = localStorage.getItem(KEY) || 'auto'; } catch (e) {}
+  var mq = window.matchMedia('(prefers-color-scheme: light)');
+  function paint() {
+    var t = pref === 'auto' ? (mq.matches ? 'light' : 'dark') : pref;
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-pref', pref);
+  }
+  paint();
+  var onChange = function () { if (pref === 'auto') paint(); };
+  if (mq.addEventListener) mq.addEventListener('change', onChange);
+  else if (mq.addListener) mq.addListener(onChange);      // 老 Edge/Chromium
+  window.__toolTheme = {
+    get: function () { return pref; },
+    set: function (v) {
+      pref = v;
+      try { localStorage.setItem(KEY, v); } catch (e) {}
+      paint();
+      document.querySelectorAll('[data-tt]').forEach(function (b) {
+        b.classList.toggle('on', b.dataset.tt === v);
+      });
+    }
+  };
+})();
+</script>
+<style>
+/* ── 调参台自己的界面 ─────────────────────────────────────────────
+   三套主题：深 / 浅 / 自动（跟随系统）。head 里那段脚本会在页面画出来之前
+   就把 data-theme 定好，所以不会先闪一下深色再跳浅色。
+
+   分界线：本文件里 --t-* 是**工具自己**的颜色；--c-* 是**被调对象**的颜色。
+   右边两块预览永远是固定的一深一浅（那是给你看配色效果的），不跟工具主题走。
+   ─────────────────────────────────────────────────────────────── */
+:root{
+  color-scheme: dark;
+  --t-bg:#141414;          /* 工作区底 */
+  --t-hd:#191919;          /* 顶栏 */
+  --t-panel:#0D0D0D;       /* 右侧预览栏底（比工作区再压一档，两栏才分得开） */
+  --t-line:#2a2a2a;        /* 分隔线（栏、预览框） */
+  --t-line2:#1e1e1e;       /* 行与行之间的细线 */
+  --t-field:#1c1c1c;       /* 输入框底 */
+  --t-fieldLine:#2e2e2e;   /* 输入框边 */
+  --t-btn:#222;            /* 按钮底 / hover 底 */
+  --t-btnLine:#3a3a3a;     /* 按钮边 */
+  --t-on:#242424;          /* 选中态的底（选项卡、分段按钮） */
+  --t-onLine:#4a4a4a;      /* 选中态的边 */
+  --t-pvHd:#1d1d1d;        /* 预览框标题条 */
+  --t-out:#0d0d0d;         /* 导出代码块的底 */
+  --t-outInk:#9bbb9b;      /* 导出代码块的字 */
+  --t-ink:#ddd;            /* 主文字 */
+  --t-ink2:#c8c8c8;        /* 键名 */
+  --t-dim:#8a8a8a;         /* 次级文字（分组标题） */
+  --t-faint:#6f6f6f;       /* 注释、脚注 */
+  --t-accent:#e8c76a;      /* 强调金：和游戏里的金同族 */
+  --t-accentBg:#2d2414;    /* 主按钮底 */
+  --t-accentLine:#6b5a2a;  /* 主按钮边 */
+  --t-hintB:#c9a227;       /* 提示里被强调的词 */
+}
+:root[data-theme="light"]{
+  color-scheme: light;
+  --t-bg:#F2EDE3;
+  --t-hd:#FBF7EF;
+  --t-panel:#E6DECD;
+  --t-line:#D3C8B6;
+  --t-line2:#E1D9C9;
+  --t-field:#FFFDF7;
+  --t-fieldLine:#CFC3AF;
+  --t-btn:#F3EEE2;
+  --t-btnLine:#C9BEA8;
+  --t-on:#FFF8E6;
+  --t-onLine:#C2A24A;
+  --t-pvHd:#E3DBCB;
+  --t-out:#FFFDF7;
+  --t-outInk:#2C5B3C;       /* 纸底上的代码用深绿，比中绿实 */
+  --t-ink:#1E1913;
+  --t-ink2:#3A3229;
+  --t-dim:#6D6355;
+  --t-faint:#8A8071;
+  --t-accent:#8A5A0C;       /* 暗金：浅底上才读得出来 */
+  --t-accentBg:#F7ECCB;
+  --t-accentLine:#C2A24A;
+  --t-hintB:#8A5A0C;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--t-bg);color:var(--t-ink);
+  font:14px/1.6 'Roboto','HarmonyOS Sans SC','Microsoft YaHei',sans-serif;
+  display:flex;flex-direction:column;
+}
+header{
+  flex:none;display:flex;align-items:center;gap:14px;padding:10px 16px;
+  border-bottom:1px solid var(--t-line);background:var(--t-hd);
+}
+header h1{font-size:15px;margin:0;letter-spacing:.14em;font-weight:700;flex:none}
+header .sub{
+  font-size:11px;color:var(--t-faint);letter-spacing:.06em;
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+header .sp{flex:1}
+.tab{padding:5px 13px;border:1px solid var(--t-btnLine);border-radius:2px;background:none;color:var(--t-dim);cursor:pointer;font:inherit;font-size:12px}
+.tab.on{background:var(--t-on);color:var(--t-accent);border-color:var(--t-onLine)}
+/* 本页配色：自动 / 深 / 浅。分开成三段，和右侧那两块预览不是一回事 */
+.seg{display:flex;flex:none;border:1px solid var(--t-btnLine);border-radius:2px;overflow:hidden}
+.seg button{
+  font:inherit;font-size:11.5px;padding:4px 10px;background:none;border:0;
+  border-right:1px solid var(--t-btnLine);color:var(--t-dim);cursor:pointer;
+}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--t-btn);color:var(--t-ink)}
+.seg button.on{
+  background:var(--t-on);color:var(--t-accent);font-weight:700;
+  box-shadow:inset 0 -2px 0 var(--t-accent);   /* 底部一道金线：深浅两套都一眼看出选的是哪个 */
+}
+main{flex:1;display:flex;min-height:0}
+#left{flex:1;overflow-y:auto;padding:14px 16px 60px;min-width:0}
+#right{flex:none;width:430px;border-left:1px solid var(--t-line);background:var(--t-panel);overflow-y:auto;padding:14px}
+h2{font-size:12px;letter-spacing:.18em;color:var(--t-dim);margin:22px 0 8px;text-transform:uppercase}
+h2:first-child{margin-top:0}
+.sidehd{font-size:11px;letter-spacing:.16em;color:var(--t-faint);margin:10px 0 2px;font-family:ui-monospace,Consolas,monospace}
+.row{display:flex;align-items:center;gap:9px;padding:3px 0;border-bottom:1px solid var(--t-line2)}
+.row input[type=color]{width:30px;height:22px;padding:0;border:1px solid var(--t-btnLine);background:none;cursor:pointer;flex:none}
+.row .k{width:190px;flex:none;font-size:12px;color:var(--t-ink2);font-family:ui-monospace,Consolas,monospace}
+.row input[type=text]{
+  width:96px;flex:none;font-family:ui-monospace,Consolas,monospace;font-size:12px;
+  background:var(--t-field);border:1px solid var(--t-fieldLine);color:var(--t-ink);
+  padding:2px 5px;border-radius:2px;
+}
+.row .note{flex:1;min-width:0;font-size:10.5px;color:var(--t-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx{display:flex;gap:9px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--t-line2)}
+.tx .k{width:190px;flex:none;font-size:12px;color:var(--t-ink2);font-family:ui-monospace,Consolas,monospace}
+.tx textarea{
+  flex:1;min-height:26px;resize:vertical;font:13px/1.5 inherit;
+  background:var(--t-field);border:1px solid var(--t-fieldLine);color:var(--t-ink);
+  padding:4px 6px;border-radius:2px;
+}
+.bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.bar button{
+  font:inherit;font-size:12px;padding:5px 12px;border:1px solid var(--t-btnLine);border-radius:2px;
+  background:var(--t-btn);color:var(--t-ink2);cursor:pointer;
+}
+.bar button:hover{border-color:var(--t-dim);color:var(--t-ink)}
+.bar button.pri{background:var(--t-accentBg);border-color:var(--t-accentLine);color:var(--t-accent)}
+.bar .tip{font-size:11px;color:var(--t-faint)}
+pre.out{
+  background:var(--t-out);border:1px solid var(--t-line);border-radius:2px;padding:12px;overflow:auto;
+  max-height:340px;font:11.5px/1.55 ui-monospace,Consolas,monospace;color:var(--t-outInk);white-space:pre;
+}
+.hint{font-size:11.5px;color:var(--t-dim);line-height:1.75;margin:0 0 12px}
+.hint b{color:var(--t-hintB)}
+.pv{border:1px solid var(--t-line);border-radius:3px;overflow:hidden;margin-bottom:14px}
+.pv h3{
+  margin:0;font-size:10.5px;letter-spacing:.18em;padding:5px 10px;
+  background:var(--t-pvHd);color:var(--t-dim);font-weight:500;
+}
+/* 预览本体自带底色 —— 否则会被工具自身的深浅主题污染，
+   「浅色界面」那张就会变成浅字压在深底上，看不出东西来。 */
+.pv .body{padding:10px;font-size:12px;background:var(--c-ui-bg);color:var(--c-ui-text)}
+
+/* ── 预览里复刻的那几件东西：结构和真页面一致，颜色全取 CSS 变量 ── */
+.p-turn{display:flex;align-items:center;gap:8px;font-size:11.5px;padding-bottom:8px}
+.p-who{padding:2px 8px;border-radius:2px;border:1px solid;font-size:10.5px;letter-spacing:.08em}
+.p-who.police{background:var(--c-ui-whoPoliceBg);border-color:var(--c-ui-whoPoliceBg);color:var(--c-ui-whoPoliceText)}
+.p-who.mafia{background:var(--c-ui-whoMafiaBg);border-color:var(--c-ui-whoMafiaBg);color:var(--c-ui-whoMafiaText)}
+.p-turn .hi{color:var(--c-ui-textDim)}
+.p-mrow{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.p-mlabel{font-size:10.5px;letter-spacing:.08em;color:var(--c-ui-textDim)}
+.p-mval{font-size:16px;color:var(--c-meter-posLine);font-family:var(--f-digit,inherit)}
+.p-note{font-size:10px;color:var(--c-ui-textFaint);margin-left:auto}
+.p-sbar{position:relative;height:9px;background:var(--c-ui-track);border-radius:1px;margin-bottom:10px}
+.p-sbar .f{position:absolute;top:0;height:100%;left:50%;width:33%;background:var(--c-meter-posLine);border-radius:1px}
+.p-sbar .tick{position:absolute;bottom:0;width:1px;background:var(--c-ui-textFaint)}
+.p-sbar .t1{height:2px;opacity:.22}
+.p-sbar .t5{height:6px;opacity:.42}
+.p-sbar .t0{top:-2px;bottom:-2px;height:auto;background:var(--c-meter-zero);opacity:.9;left:50%}
+.p-blood{display:flex;gap:3px;margin-bottom:10px}
+.p-blood i{
+  width:17px;height:17px;border-radius:1px;border:1px solid var(--c-ui-lineSoft);
+  display:flex;align-items:center;justify-content:center;font-size:9px;font-style:normal;color:var(--c-ui-textFaint);
+}
+.p-blood i.f{background:var(--c-ui-bloodLow);border-color:var(--c-ui-bloodLow);color:#fff}
+.p-blood i.k{background:var(--c-ui-bloodPeak);border-color:var(--c-ui-bloodPeak);color:#2A0A0C;font-weight:700}
+.p-blood i.h{background:var(--c-ui-bloodHigh);border-color:var(--c-ui-bloodHigh);color:#fff}
+.p-cap{position:relative;height:7px;background:var(--c-ui-track);border-radius:1px;margin-bottom:12px;overflow:hidden}
+.p-cap i{position:absolute;top:0;height:100%}
+.p-log{font-family:var(--f-mono,monospace);font-size:11px;line-height:1.7;
+  background:var(--c-ui-bg);border:1px solid var(--c-ui-line);border-radius:2px;padding:6px 8px;margin-bottom:10px}
+.p-log div{color:var(--c-ui-textDim)}
+.p-log .pol{color:var(--c-ui-logPartyPolice)}
+.p-log .maf{color:var(--c-ui-logPartyMafia)}
+.p-log .u{color:var(--c-ui-logRed)}
+.p-log .i{color:var(--c-ui-logGreen)}
+.p-log .e{color:var(--c-ui-logGold)}
+.p-btns{display:flex;gap:6px;margin-bottom:10px}
+.p-btns b{
+  font-weight:400;font-size:11px;padding:5px 10px;border:1px solid var(--c-ui-lineSoft);
+  border-radius:2px;background:var(--c-ui-panel2);color:var(--c-ui-textDim);
+}
+.p-btns b.focus{border-color:var(--c-ui-focus);color:var(--c-ui-focus)}
+.p-btns b.warn{border-color:var(--c-ui-danger);color:var(--c-ui-danger)}
+.p-map{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.p-map span{width:44px;height:26px;border-radius:2px;border:1px solid var(--c-ink-soft);display:block}
+</style>
+</head>
+<body>
+<div style="background:#5a1f1f;color:#ffd9c9;border-bottom:1px solid #8a3a2a;padding:9px 16px;font:13px/1.6 'Roboto','Microsoft YaHei',sans-serif">
+  <b>这页已暂停维护</b>（2026-12-02）。它导出的 Python 会把行尾注释弄丢，而且不会跟着 <code>_theme.py</code> 更新 ——
+  下面的颜色可能已经和实际配色对不上。<b>改配色请直接改 <code>_构建/_theme.py</code></b>（每个键后面都有注释），改完双击「构建裁判器.bat」。
+  这里只留作历史参考。
+</div>
+
+<header>
+  <h1>调参台 · 梵托拉诺</h1>
+  <span class="sub">左边改，右边立刻看；改完点「复制成 Python」粘回 _构建/_theme.py 或 _文案.py</span>
+  <span class="sp"></span>
+  <div class="seg" title="本页配色（只影响这个工具自己，右边两块预览永远是固定的一深一浅）">
+    <button data-tt="auto">自动</button><button data-tt="dark">深</button><button data-tt="light">浅</button>
+  </div>
+  <button class="tab on" data-tab="color">配色</button>
+  <button class="tab" data-tab="copy">文案</button>
+</header>
+<main>
+  <div id="left"></div>
+  <aside id="right"></aside>
+</main>
+<script>
+const TH = {"sides":{"police":{"zh":"警方","bg":"#0E2A47","bg2":"#123A5E","bgDeep":"#071A2C","line":"#2F6FB5","line2":"#6AA0DC","lineDim":"#22456E","text":"#EFD9A4","ink":"#0A1622"},"mafia":{"zh":"黑方","bg":"#0B0B0C","bg2":"#191518","bgDeep":"#050506","line":"#C0272D","line2":"#F0555C","lineDim":"#6B1A1E","text":"#EFC9C6","ink":"#140406","banner":"#2A1214"},"neutral":{"zh":"中立","bg":"#1A1917","bg2":"#26241F","bgDeep":"#0D0C0B","line":"#9C8F76","line2":"#C6B694","lineDim":"#57503F","text":"#DCD3C0","ink":"#121110"}},"board":{"paper":"#EDE6D8","paperEdge":"#DCD2BE","land":"#F3EEE4","sea":"#C4D1D3","seaLine":"#AFC0C3","seaWave":"#8FAFB6","river":"#B9CBd0","outland":"#DCD2BE","outlandHatch":"#C3B69D","denseThin":"#F6F2EA","denseMid":"#EDE6D6","denseDense":"#E2D9C6","seam":"#B9AB90","seamLight":"#FFFFFF","road":"#8E8065"},"ink":{"main":"#16110D","soft":"#4A4038","mute":"#8A7E6E","faint":"#B8AC98","red":"#B02A30","green":"#3E7A52","amber":"#B07C1E"},"hot":{"fill":"#4FD1B0","fillOp":".20","line":"#2FA98C","lineOp":".55"},"ui":{"bg":"#0C0B0A","panel":"#151311","panel2":"#1D1A17","line":"#2E2A25","lineSoft":"#3E3831","text":"#E6DFD2","textDim":"#B3A896","textFaint":"#8A7F70","focus":"#C9A227","focusInk":"#1A1408","danger":"#C0272D","ok":"#4E8F63","hover":"#221E19","rowHover":"#1A1714","topA":"#17140F","topB":"#100E0C","mask":"rgba(6,5,4,.72)","shadow":"rgba(0,0,0,.6)","track":"#241F1B","ruleBg":"rgba(192,39,45,.05)","logGold":"#D8A64A","logRed":"#D3706F","logGreen":"#74A985","logPartyPolice":"#D8A848","logPartyMafia":"#D5D8DD","whoPoliceBg":"#0E2A47","whoPoliceText":"#D8A848","whoMafiaBg":"#2A1214","whoMafiaText":"#D5D8DD","bloodLow":"#b82024","bloodPeak":"#F87780","bloodHigh":"#7A2B2F","capPolice":"#2F6FB5","capMafia":"#C0272D","capDead":"#1A1714","hpTintPolice":"#2F6FB540","hpTintMafia":"#C0272D40","hpTintNeutral":"#9C8F7640"},"uiLight":{"bg":"#E7E0D2","panel":"#F5F0E6","panel2":"#EDE5D7","line":"#D3C8B6","lineSoft":"#BFB29C","text":"#1E1913","textDim":"#4E443A","textFaint":"#7C7061","focus":"#9A7414","focusInk":"#FFF8E7","danger":"#A8242A","ok":"#2F6B45","hover":"#E3DACA","rowHover":"#E2D9C8","topA":"#F7F2E7","topB":"#EFE7D9","mask":"rgba(40,34,26,.42)","shadow":"rgba(70,60,46,.28)","track":"#D6CBB8","ruleBg":"rgba(168,36,42,.06)","logGold":"#8A5C0E","logRed":"#A32C29","logGreen":"#2C6B45","logPartyPolice":"#8A5A0C","logPartyMafia":"#3D4249","whoPoliceBg":"#D7E3F3","whoPoliceText":"#12406C","whoMafiaBg":"#F3DADB","whoMafiaText":"#7B1B20","bloodLow":"#b82024","bloodPeak":"#ff9099","bloodHigh":"#B24A4F","capPolice":"#4E88CC","capMafia":"#D0464C","capDead":"#B6A88F","hpTintPolice":"#7FB2E85C","hpTintMafia":"#E58A8D5C","hpTintNeutral":"#B9AC9355"},"meter":{"negLine":"#C0272D","posLine":"#2F6FB5","zero":"#E6DFD2","track":"#241F1B"},"blood":{"low":"#C0272D","peak":"#F0555C","high":"#7A2B2F","track":"#241F1B"},"cap":{"empty":"#3A342C","police":"#2F6FB5","mafia":"#C0272D","dead":"#1A1714"},"tile":{"policeLine":"#2F6FB5","policeText":"#EFD9A4","policeInk":"#04101C","policeTint":"#2F6FB540","policeRevBg":"#C9D8E8","policeRevText":"#0B1F34","mafiaLine":"#C0272D","mafiaText":"#D5D8DD","mafiaInk":"#000000","mafiaTint":"#C0272D40","mafiaRevBg":"#E4D5D5","mafiaRevText":"#381012","neutralLine":"#9C8F76","neutralText":"#DCD3C0","neutralInk":"#0A0908","neutralTint":"#9C8F7640","neutralRevBg":"#E6DECD","neutralRevText":"#2A2418","hpLow":"#E07A76","hpArmor":"#7FC08C","hpTrackPolice":"#0A1725","hpTrackMafia":"#230609","hpTrackNeutral":"#171412","hpTrackOp":"1","shield":"#FFD25A","shieldInk":"#3A2A05"},"type":{"ui":"14px","uiSm":"12.5px","uiLg":"16px","num":"19px","numSm":"14px","mono":"ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace","sans":"'Roboto','HarmonyOS Sans SC','Microsoft YaHei','PingFang SC','Noto Sans SC',-apple-system,system-ui,sans-serif","serif":"'Source Serif 4','Source Serif Pro','思源宋体 CN','Noto Serif CN','Source Han Serif CN','Songti SC','SimSun',serif"},"space":{"xs":"2px","sm":"4px","md":"8px","lg":"12px","xl":"18px"},"notes":{"SIDES.police.bg":"制服蓝，压暗","SIDES.police.bg2":"同色提亮一档（hover / 选中）","SIDES.police.bgDeep":"最深的底（面板、卡片）","SIDES.police.line":"市政蓝：边框、血条、舆论格（v1.3 由金改蓝）","SIDES.police.line2":"蓝的高光（选中描边）","SIDES.police.lineDim":"暗蓝：禁用态、分隔线","SIDES.police.text":"亮金：压在深蓝底上的字。明度对齐黑方银灰 D5D8DD，","SIDES.police.ink":"压在蓝底上的深字","SIDES.mafia.bg":"不是纯黑：留一点灰，才看得出边界","SIDES.mafia.bg2":"提亮一档，微红","SIDES.mafia.line":"血红","SIDES.mafia.line2":"高光红","SIDES.mafia.banner":"右栏「黑方的角色」那一条：只比背景深一点的红，不抢戏","SIDES.neutral.line":"旧铜，既不属于警也不属于黑","BOARD.paper":"地图纸","BOARD.sea":"浅灰绿的水，不抢戏","BOARD.seaWave":"海面的波纹（比水面深一点，才有「水」的形）","BOARD.seam":"区界","HOT.fill":"蒙版底色（画在区的形状上，整片压一层）","HOT.fillOp":"蒙版不透明度：要能看见区的底色和名字，只当一层薄纱","HOT.line":"蒙版的边（淡，跟着形状走）","INK.red":"只用于「危险 / 减分」，不是黑方阵营色","INK.green":"只用于「加分 / 合法」","INK.amber":"只用于「提醒 / 有待观察」","TILE.policeLine":"与血红同 S/L，只差色相","TILE.policeText":"亮金。和黑方银灰 D5D8DD 是同一明度层级的对称两色：","TILE.policeInk":"血条描边 = 底色再暗一档","TILE.mafiaText":"银灰，明度对齐警方的金","TILE.hpLow":"当前血不满 / 上限被削：略淡的中红","TILE.hpArmor":"护甲可吸收：略淡的中绿","TILE.hpTrackPolice":"暗到发黑的蓝：警方条的槽与描边","TILE.hpTrackMafia":"暗到发黑的红：黑方条的槽与描边","TILE.hpTrackNeutral":"中立：墨黑","TILE.shield":"亮金：全场最亮的一点，一眼扫到「这个人有人保」","TILE.shieldInk":"盾牌描边（压暗金，不然在纸面上发虚）","UI_DARK.bg":"外壳（比地图暗，地图才亮）","UI_DARK.panel":"右栏","UI_DARK.panel2":"卡片、按钮","UI_DARK.line":"分隔线（右栏分区、弹窗页眉页脚）","UI_DARK.lineSoft":"更轻的边：按钮、输入框、卡片描边","UI_DARK.text":"主文字","UI_DARK.textDim":"次级文字","UI_DARK.textFaint":"弱化文字","UI_DARK.focus":"高亮（金）","UI_DARK.focusInk":"高亮底上的字","UI_DARK.danger":"危险／删除类（重开、掉血字）","UI_DARK.ok":"成功／正向（读档成功、回血字）","UI_DARK.hover":"按钮 / 行 hover","UI_DARK.rowHover":"日志行 hover","UI_DARK.topA":"顶栏渐变 上","UI_DARK.topB":"顶栏渐变 下","UI_DARK.mask":"弹窗蒙版","UI_DARK.shadow":"浮层投影（弹窗、图例、横幅）","UI_DARK.track":"进度条轨道（支持度、血债）","UI_DARK.ruleBg":"日志里「规则」行的底色","UI_DARK.logGold":"支持度变化  −− 原来借的是地图墨色，深色底上发闷","UI_DARK.logRed":"掉血、受伤    浅色底上这个亮度反而糊，所以浅色另配","UI_DARK.logGreen":"回血、加分","UI_LIGHT.bg":"外壳（比地图纸略暗一档）","UI_LIGHT.panel":"右栏／弹窗底","UI_LIGHT.panel2":"卡片、按钮、选中态底","UI_LIGHT.line":"分隔线","UI_LIGHT.lineSoft":"更轻的边","UI_LIGHT.text":"主文字","UI_LIGHT.textDim":"次级文字（日志正文、说明）","UI_LIGHT.textFaint":"弱化文字（刻度、单位、脚注）","UI_LIGHT.focus":"高亮金（选中、可点）—— 比深色那套压深，纸底上才抓手","UI_LIGHT.focusInk":"高亮底上的字","UI_LIGHT.danger":"危险／删除","UI_LIGHT.ok":"成功／正向","UI_LIGHT.hover":"按钮 / 行 hover","UI_LIGHT.rowHover":"日志行 hover","UI_LIGHT.topA":"顶栏渐变 上","UI_LIGHT.topB":"顶栏渐变 下","UI_LIGHT.mask":"弹窗蒙版（浅底上用暖灰，不用纯黑）","UI_LIGHT.shadow":"浮层投影","UI_LIGHT.track":"进度条轨道（支持度、血债）","UI_LIGHT.logGold":"支持度变化：暗金，纸底上清楚","UI_LIGHT.logRed":"掉血：暗砖红","UI_LIGHT.logGreen":"回血","UI_LIGHT.logPartyPolice":"暗金：纸底上还认得出是「警方那一行」","UI_LIGHT.logPartyMafia":"石板灰：替代深色模式下的银灰","METER.negLine":"偏黑","METER.posLine":"偏警方（v1.3 由金改蓝，与棋子边框同源）","METER.zero":"零位的刻线","CAP.police":"v1.3：由金改蓝","CAP.dead":"被炸掉的报社，容量永久消失"}};
+const TEXT = {"app.title":"梵托拉诺","app.sub":"沙盒裁判器","top.god":"上帝视角","top.save":"存档","top.load":"读档","top.undo":"撤销","top.redo":"重做","top.set":"设置","top.reset":"重开","set.title":"设置","set.size":"界面字号","set.size.small":"小","set.size.normal":"标准","set.size.big":"大","set.size.huge":"特大","set.theme":"界面配色","set.theme.auto":"自动","set.theme.dark":"深","set.theme.light":"浅","set.theme.note":"配色只管界面（面板、日志、按钮）。地图和棋子永远是那一套 —— 纸色地图是这张桌子的底，跟着界面反色会读不出来。","set.token":"棋子脚下","set.hpbar":"生命条","set.hpnum":"生命值数字","set.token.note":"两项独立：都开＝数字压在生命条上；只开生命条＝只看还剩几成；只开数字＝看准确几滴。位置不会因为开关而跳动。","set.hide":"名单","set.hideout":"藏起已死亡・已囚禁的角色","set.hide.note":"地图和右栏一起藏。死人在区里会挡住活人，监狱那位常年钉在同一格 —— 想让局面清爽就打开；需要点名或救人时再关掉，他们的状态还在，只是不画出来。","lg.title":"图例","lg.fold":"收起","lg.unfold":"展开","lg.hp":"生命值","lg.hpbar":"生命条＝还剩几成","lg.full":"满","lg.low":"不满・上限被削","lg.armor":"护甲","lg.state":"状态","lg.cd":"倒计时","lg.cdnote":"亮着几颗＝还剩几格，每走一格暗一颗","lg.bldg":"建筑","lg.sp":"市政厅・警察局・监狱","lg.ho":"窝点","lg.plain":"普通","side.police":"警方的角色","side.mafia":"黑方的角色","side.pick":"点地图上的棋子，或点下面的人名。","side.pick2":"点区看它的容量与建筑，点建筑图标看它的规则 —— 再点一次就取消。","side.tint":"人名左边那条底纹，长度＝他还剩多少生命值。","side.mv.on":"还能<b>移动 {n} 步</b>","side.mv.enter":"点这里进入移动，再点地图上的区","side.mv.ing":"<b>正在移动</b>","side.mv.hint":"点地图上亮着的区，走到它那儿","side.mv.done":"<b>这一步移动完了</b>","side.mv.done2":"疾行可以再加 1 步","side.mv.go":"移动","side.mv.cancel":"取消移动","side.act":"动作","side.bonus":"附赠动作","side.end":"结束激活","side.undo":"撤销这一步","side.foot":"三件事各至多一次，都可以放弃。滚轮缩放地图，拖动平移。","turn.done":"该 {side} 动了","turn.bandit":"投降","turn.pick":"点地图上的棋子","aim.cancel":"取消","st.dead":"已死亡","st.jailed":"被囚禁在 {where}","st.down":"昏迷","st.dying":"濒死","st.stun":"震慑","st.restraint":"被制伏","st.carried":"被 {who} 带着","st.normal":"正常","dlg.err":"不能这样做","dlg.ok":"知道了","dlg.close":"关闭","dlg.cancel":"取消"};
+const NOTES = TH.notes || {};
+
+/* ── 配色：把色板摊平成「一行一个 CSS 变量」 ─────────────────────
+   每一行都记住自己属于哪个 dict、什么路径，取值/赋值都按 (dict, 路径) 走。
+   （别用「当前组」这种全局状态：换组的时候行还在，读出来的就是别人的值。） */
+const store = {
+  SIDES: TH.sides, TILE: TH.tile, BOARD: TH.board, INK: TH.ink, HOT: TH.hot,
+  METER: TH.meter, BLOOD: TH.blood, CAP: TH.cap,
+  UI_DARK: TH.ui, UI_LIGHT: TH.uiLight,
+};
+const SHARED = ['SIDES', 'TILE', 'BOARD', 'INK', 'HOT', 'METER', 'BLOOD', 'CAP'];
+const isColor = (v) => typeof v === 'string' && (/^#([0-9a-f]{3,8})$/i.test(v) || /^rgba?\(/i.test(v));
+
+function getVal(g, path) {
+  let o = store[g];
+  path.split('.').forEach(k => { o = o && o[k]; });
+  return o;
+}
+function setVal(g, path, v) {
+  const ps = path.split('.');
+  let o = store[g];
+  for (let i = 0; i < ps.length - 1; i++) o = o[ps[i]];
+  o[ps[ps.length - 1]] = v;
+}
+
+function makeRows(g) {
+  const out = [];
+  const walk = (o, base, prefix) => {
+    Object.keys(o).forEach(k => {
+      const v = o[k];
+      const path = base ? base + '.' + k : k;
+      if (v && typeof v === 'object') return walk(v, path, prefix);
+      if (!isColor(v)) return;
+      out.push({
+        group: g, path,
+        varName: '--c-' + prefix + '-' + path.replace(/\./g, '-'),
+        note: NOTES[g + '.' + path] || '',
+      });
+    });
+  };
+  if (g === 'SIDES') Object.keys(store.SIDES).forEach(side => walk(store.SIDES[side], side, side));
+  else walk(store[g], '', g.replace('_', '-').toLowerCase().replace('ui-dark', 'ui').replace('ui-light', 'ui'));
+  return out;
+}
+
+/* ── 应用：把值写成 CSS 变量。深色预览吃 UI_DARK，浅色预览吃 UI_LIGHT ── */
+function applyVars(el, theme) {
+  SHARED.forEach(g => makeRows(g).forEach(r => el.style.setProperty(r.varName, getVal(g, r.path))));
+  makeRows('UI_DARK').forEach(r => {
+    const d = getVal('UI_DARK', r.path);
+    const l = getVal('UI_LIGHT', r.path);
+    el.style.setProperty(r.varName, theme === 'light' && l != null ? l : d);
+  });
+}
+
+/* 分组：顺序就是改色时的心智顺序 —— 先阵营，再地图，再界面 */
+const GROUPS = [
+  ['SIDES', '阵营', 'police / mafia / neutral'],
+  ['TILE', '地图 · 棋子', 'TILE'],
+  ['BOARD', '地图 · 底', 'BOARD'],
+  ['INK', '地图 · 墨', 'INK'],
+  ['HOT', '地图 · 可移动蒙版', 'HOT'],
+  ['UI_DARK', '界面 · 深色', 'UI_DARK'],
+  ['UI_LIGHT', '界面 · 浅色', 'UI_LIGHT'],
+  ['METER', '量表 · 支持度', 'METER'],
+  ['BLOOD', '量表 · 血债', 'BLOOD'],
+  ['CAP', '量表 · 舆论容量', 'CAP'],
+];
+
+/* ── 渲染左边的表单 ─────────────────────────────────────────────── */
+const left = document.getElementById('left');
+function renderColorTab() {
+  const host = document.createElement('div');
+  let lastSide = '';
+  GROUPS.forEach(([g, title, sub]) => {
+    const h = document.createElement('h2');
+    h.textContent = title + '　' + sub;
+    host.appendChild(h);
+    makeRows(g).forEach(r => {
+      const side = g === 'SIDES' ? r.path.split('.')[0] : '';
+      if (side && side !== lastSide) {
+        lastSide = side;
+        const sh = document.createElement('div');
+        sh.className = 'sidehd';
+        sh.textContent = '— ' + side + ' —';
+        host.appendChild(sh);
+      }
+      const v = getVal(g, r.path);
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `
+        <input type="color" value="${/^#[0-9a-f]{6}$/i.test(v) ? v : '#000000'}" ${/^#[0-9a-f]{6}$/i.test(v) ? '' : 'disabled'}>
+        <span class="k">${r.path}</span>
+        <input type="text" value="${v}">
+        <span class="note">${r.note || ''}</span>`;
+      const [cp, tx] = row.querySelectorAll('input');
+      const commit = (val) => {
+        setVal(g, r.path, val);
+        tx.value = val;
+        if (/^#[0-9a-f]{6}$/i.test(val)) cp.value = val;
+        refresh();
+      };
+      cp.oninput = () => commit(cp.value);
+      tx.onchange = () => commit(tx.value.trim());
+      host.appendChild(row);
+    });
+  });
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  bar.innerHTML = `<button class="pri" id="gen">复制成 Python</button>
+    <button id="reload">丢弃改动（重新载入本页）</button>
+    <span class="tip">改完把生成的代码整块粘回 _构建/_theme.py 对应位置，再双击「构建裁判器.bat」</span>`;
+  host.appendChild(bar);
+  const out = document.createElement('pre');
+  out.className = 'out';
+  out.id = 'pyout';
+  out.textContent = '点上面的按钮生成……';
+  host.appendChild(out);
+
+  left.innerHTML = '';
+  left.appendChild(host);
+  document.getElementById('gen').onclick = () => {
+    out.textContent = genPython();
+    out.scrollIntoView({ block: 'nearest' });
+  };
+  document.getElementById('reload').onclick = () => location.reload();
+}
+
+/* ── 导出成 Python ──────────────────────────────────────────────── */
+function pyStr(v) { return "'" + String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; }
+function pyDict(obj, indent, groupPath) {
+  const pad = ' '.repeat(indent);
+  return Object.keys(obj).map(k => {
+    const v = obj[k];
+    const note = NOTES[groupPath + '.' + k];
+    const tail = note ? '   # ' + note : '';
+    if (v && typeof v === 'object') return `${pad}'${k}': dict(${pyDict(v, indent + 4, groupPath)}),`;
+    return `${pad}${/^[a-zA-Z_]\w*$/.test(k) ? k : "'" + k + "'"}=${pyStr(v)},${tail}`;
+  }).join('\n');
+}
+function genPython() {
+  const parts = [];
+  parts.push('# ── 把下面每一块，替换 _theme.py 里同名的那个 dict ──');
+  Object.keys(store).forEach(g => {
+    curGroup = g;
+    const obj = store[g];
+    if (g === 'SIDES') {
+      let body = '';
+      Object.keys(obj).forEach(side => {
+        body += `    '${side}': dict(\n${pyDict(obj[side], 8, 'SIDES.' + side)}\n    ),\n`;
+      });
+      parts.push(`SIDES = {\n${body}}`);
+    } else {
+      parts.push(`${g} = dict(\n${pyDict(obj, 4, g)}\n)`);
+    }
+  });
+  return parts.join('\n\n');
+}
+
+/* ── 预览 ───────────────────────────────────────────────────────── */
+function previewHTML(title) {
+  return `<div class="pv"><h3>${title}</h3><div class="body">
+    <div class="p-turn"><span class="p-who mafia">黑方</span><span class="hi">该 黑方 动了</span></div>
+    <div class="p-mrow"><span class="p-mlabel">警方支持度</span><span class="p-mval">+7</span><span class="p-note">民众偏向警方</span></div>
+    <div class="p-sbar"><div class="f"></div><div class="tick t1" style="left:20%"></div><div class="tick t5" style="left:30%"></div><div class="tick t0"></div><div class="tick t5" style="left:70%"></div></div>
+    <div class="p-blood"><i class="f">1</i><i class="f">2</i><i class="k">3</i><i>4</i><i>5</i><i>6</i><i>7</i></div>
+    <div class="p-cap"><i style="left:0;width:46%;background:var(--c-ui-capPolice)"></i><i style="left:46%;width:22%;background:var(--c-ui-capMafia)"></i><i style="left:68%;width:8%;background:var(--c-ui-capDead)"></i></div>
+    <div class="p-log">
+      <div class="pol">支持度 +5 → +7　（演讲）</div>
+      <div class="maf">血债 2 → 3　支持度 +7 → +4</div>
+      <div>私家侦探 B 受到了 <span class="u">2 点枪弹伤害</span></div>
+      <div>马仔 A 包扎：<span class="i">+1 生命值</span></div>
+    </div>
+    <div class="p-btns"><b class="focus">攻击</b><b>监视</b><b>搜查</b><b class="warn">重开</b></div>
+    <div class="p-map">
+      <span style="background:var(--c-board-paper)"></span>
+      <span style="background:var(--c-board-land)"></span>
+      <span style="background:var(--c-board-sea)"></span>
+      <span style="background:linear-gradient(180deg,var(--c-ink-main) 54%,var(--c-police-line))"></span>
+      <span style="background:linear-gradient(180deg,var(--c-ink-main) 54%,var(--c-mafia-line))"></span>
+      <span style="background:var(--c-hot-fill)"></span>
+    </div>
+  </div></div>`;
+}
+
+const right = document.getElementById('right');
+right.innerHTML = previewHTML('深色界面') + previewHTML('浅色界面');
+const pvDark = right.querySelectorAll('.pv .body')[0];
+const pvLight = right.querySelectorAll('.pv .body')[1];
+
+function refresh() {
+  applyVars(pvDark, 'dark');
+  applyVars(pvLight, 'light');
+}
+refresh();
+
+/* ── 文案页 ─────────────────────────────────────────────────────── */
+function renderCopyTab() {
+  const host = document.createElement('div');
+  const h = document.createElement('h2');
+  h.textContent = '界面文案　TEXT';
+  host.appendChild(h);
+  const p = document.createElement('p');
+  p.className = 'hint';
+  p.innerHTML = '这里只收<b>界面上的固定文案</b>（按钮、标题、提示、状态词）。' +
+    '规则叙述、日志句子、物品与角色描述仍在 rules.json 与引擎里 —— 它们是规则语言，<br>不适合当皮肤来调。' +
+    '改完点下面的按钮，把整块 <b>TEXT = {…}</b> 粘回 <b>_构建/_文案.py</b>。';
+  host.appendChild(p);
+  Object.keys(TEXT).forEach(k => {
+    const row = document.createElement('div');
+    row.className = 'tx';
+    row.innerHTML = `<span class="k">${k}</span><textarea>${TEXT[k]}</textarea>`;
+    row.querySelector('textarea').oninput = (e) => { TEXT[k] = e.target.value; };
+    host.appendChild(row);
+  });
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  bar.innerHTML = '<button class="pri" id="gen2">复制成 Python</button>';
+  host.appendChild(bar);
+  const out = document.createElement('pre');
+  out.className = 'out';
+  out.textContent = '点上面的按钮生成……';
+  host.appendChild(out);
+  left.innerHTML = '';
+  left.appendChild(host);          // 先挂进 DOM，再由 id 取按钮 —— 顺序反了就取不到
+  document.getElementById('gen2').onclick = () => {
+    out.textContent = 'TEXT = {\n' + Object.keys(TEXT)
+      .map(k => `    '${k}': ${pyStr(TEXT[k])},`).join('\n') + '\n}';
+  };
+}
+
+/* 本页配色按钮。注意它和「配色」选项卡是两件事：
+   前者换工具自己的皮肤，后者换左边要调的那一堆颜色。 */
+document.querySelectorAll('[data-tt]').forEach(b => {
+  b.classList.toggle('on', b.dataset.tt === window.__toolTheme.get());
+  b.onclick = () => window.__toolTheme.set(b.dataset.tt);
+});
+
+let tab = 'color';
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  tab = b.dataset.tab;
+  if (tab === 'color') { renderColorTab(); refresh(); } else renderCopyTab();
+});
+renderColorTab();
+refresh();
+</script>
+</body>
+</html>

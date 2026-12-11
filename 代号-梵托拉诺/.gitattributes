@@ -1,0 +1,15 @@
+# 统一换行，避免「整个文件都变了」的假 diff
+* text=auto eol=lf
+
+# Windows 批处理必须是 CRLF，否则 cmd 会读错行
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制：不要试图合并或转换
+*.xlsx binary
+*.xls  binary
+*.pptx binary
+*.docx binary
+*.png  binary
+*.jpg  binary
+*.webp binary
