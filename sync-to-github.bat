@@ -9,14 +9,7 @@ set "LIST=%TEMP%\vantolaro_gitdirs_%RANDOM%.txt"
 if exist "%LIST%" del "%LIST%" >nul 2>&1
 
 echo [1/4] Hiding nested git metadata...
-for /d /r "%~dp0" %%D in (*) do (
-    if /i "%%~nxD"==".git" (
-        if /i not "%%~fD"=="%~dp0.git" (
-            ren "%%D" ".git_off" >nul 2>&1
-            if not errorlevel 1 echo %%D>>"%LIST%"
-        )
-    )
-)
+powershell -NoProfile -Command "$root=(Get-Location).Path; $dirs=@(Get-ChildItem -LiteralPath $root -Directory -Force -Recurse -Filter '.git' | Where-Object { $_.Parent.FullName -ne $root }); $dirs | ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName '.git_off' -ErrorAction SilentlyContinue; $_.FullName } | Set-Content -LiteralPath '%LIST%' -Encoding UTF8"
 
 echo [2/4] Staging...
 git add -A
@@ -36,9 +29,7 @@ set "RC=%ERRORLEVEL%"
 
 echo Restoring nested git metadata...
 if exist "%LIST%" (
-    for /f "usebackq delims=" %%D in ("%LIST%") do (
-        if exist "%%D_off" ren "%%D_off" ".git" >nul 2>&1
-    )
+    powershell -NoProfile -Command "Get-Content -LiteralPath '%LIST%' -Encoding UTF8 | ForEach-Object { $p=$_ + '_off'; if (Test-Path -LiteralPath $p) { Rename-Item -LiteralPath $p -NewName '.git' -ErrorAction SilentlyContinue } }"
     del "%LIST%" >nul 2>&1
 )
 
