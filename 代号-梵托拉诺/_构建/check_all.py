@@ -789,7 +789,9 @@ SCATTER_CAP = {
     #   两条日志（被明置待决定／发动后暗置）＋ 四句拒绝理由（没有待决定的、
     #   不是教父、本局已用、只有明置才能发动）＋ 三步移动的三句拒绝理由。
     #   全部绑着条件分支，按规矩就该长在产生它的那一行旁边。
-    '_play_engine.js': 554,
+    # 554 → 553（v1.6.32，第 19 轮）：把 `<b>补刀</b>` 这个理由整条删掉 ——
+    #   规则里没有「补刀」这个动作，暗袭只是关键词。少一个中文字面量，基线跟着降。
+    '_play_engine.js': 553,
     '_play_template.html': 7,
 }
 # 引擎里的日志句子**只能**写在产生它的那一行旁边（一句话往往绑着一个变量和一层分支），
@@ -866,6 +868,37 @@ def check_text_override(root):
         warn('文案覆盖', '文案/散落文案.md 比源码旧 —— 跑 python _构建/_text_index.py 刷新（会保留你填的「改为」）')
 
 
+def check_tip(tpl, ui):
+    """轻提示（短提示框）的两条契约 —— 用户 2026-12-12 第 19 轮点名。
+
+    ① **上边距＝左边距**：纵向位置必须是「顶栏实测高度 ＋ 同一道 gap」。
+       以前写死 `top:46px*ui`，顶栏高度却随字号在 44–53px 之间变，
+       于是上边距 2–7px、左边距 26px —— 两块白留得不一样多（实测截图）。
+       这条拦的是「有人图省事改回一个固定数字」。
+    ② **强制换行**：`rich()` 里那条 `\\n → <br>` 是唯一出口（`tip()`、
+       弹窗正文、名片说明都走它）。删掉它，所有带换行的文案会挤成一行，
+       而且**不会报错** —— 所以钉在这里。
+    """
+    i = tpl.find('.tipbox{')
+    if i < 0:
+        return fail('轻提示', '找不到 .tipbox 的样式')
+    block = tpl[i:tpl.find('}', i) + 1]
+    m = re.search(r'top:\s*([^;]+);', block)
+    if not m:
+        fail('轻提示', '.tipbox 没有 top —— 它会掉到屏幕顶上，压住顶栏')
+    elif '--top-h' not in m.group(1):
+        fail('轻提示', f'.tipbox 的 top 又写成固定值「{m.group(1).strip()}」——'
+                      '纵向要跟着顶栏实测高度走（--top-h ＋ --tip-gap）')
+    if '--tip-gap' not in block:
+        fail('轻提示', '.tipbox 没有 --tip-gap —— 上下与左右的留白会各写一份，迟早不一致')
+    if 'syncTopH()' not in ui:
+        fail('轻提示', 'syncTopH() 不见了 —— --top-h 没人写，位置会退回 CSS 里的兜底值')
+    if not re.search(r"function tip\([^)]*\)\s*\{[^}]*?syncTopH\(\)", ui, re.S):
+        fail('轻提示', 'tip() 里没有调用 syncTopH() —— 换字号后位置不会重算')
+    if "replace(/\\\\n/g, '<br>')" not in ui:
+        fail('轻提示', 'rich() 的「\\n → <br>」不见了 —— 强制换行会失效（且不报错）')
+
+
 def check_defaults(ui, txt):
     """默认值集中管理：PREFS 是唯一真源，RESET 读它的快照。
 
@@ -936,6 +969,7 @@ def main():
     check_adj_geometry()
     check_map_ink(tpl)
     check_defaults(ui, read(TXT))
+    check_tip(tpl, ui)
     check_js_syntax(ROOT)
     check_js_globals(ui, eng)
     check_text_scatter(ROOT)
@@ -944,7 +978,7 @@ def main():
     check_fresh()
 
     for sec in ('文案缺键', '动作面板', '附赠动作', '开局布置', '伤害类型', 'id', '旧名回潮', '相邻几何', '昼夜',
-                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位'):
+                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示'):
         rows = [m for s, m in FAIL if s == sec] + [m for s, m in WARN if s == sec]
         if not rows:
             continue

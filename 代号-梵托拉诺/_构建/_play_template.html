@@ -654,22 +654,42 @@ body.stat-left aside{width:calc(366px * var(--ui))}
 #map .cell.d-密集{fill:var(--c-board-denseDense)}
 #map .cell:hover{filter:brightness(1.035)}
 #map .cell.sel{stroke:var(--c-ink-main);stroke-width:3;stroke-opacity:.8}
-/* 等玩家在地图上点一个区（民众举报）：跟棋子/建筑共用「发亮 + 轻微浮动」这一套 */
-/* 三种用途三种颜色（第 17 轮）：--aimc 是「这一颗用什么颜色」的唯一出口，
-   描边和光晕都读它 —— 光晕写在 keyframes 里，所以不能各写一份。 */
-/* 第 18 轮：光晕放大一档。以前外发光只有 3/9 px，缩到整张地图看时
-   那圈边细得像一条线，和密集区的描边（也是 3px）混在一起。
-   现在外发光 5/14、脉动到 8/20，并且**区内也透一层同色**（下面三行 fill）——
-   「内发光」不用额外元素：把区自己的底色和这道色按比例混出来，
-   密度带来的深浅还留着（稀疏／一般／密集各自混各自的底），
-   所以玩家仍然看得出这块地有多挤。 */
-#map .cell.aim{--aimc:var(--c-ink-hl);stroke:var(--aimc);stroke-width:3.8;stroke-opacity:1;
-  animation:aimFloat 1.6s ease-in-out infinite}
-#map .cell.aim.v-lime{--aimc:var(--c-aim-lime)}
-#map .cell.aim.v-blue{--aimc:var(--c-aim-blue)}
+/* ── 「请点一个地图上的区」（打听／查地址／民众举报／特警空降／教父那一步）──
+   ★ 第 19 轮重做：光改成**从区自己的边往里透**，并且呼吸。
+     以前（v1.6.31）是「外发光 ＋ 区内一层均匀色」：光全在区的外面，
+     缩到整张地图看就像只有上沿被照亮，而且相邻的区互相压着，边界糊成一片。
+     现在两件事分开：
+       · **区内那层色**还是 color-mix（保留密度差异，稀疏／一般／密集各混各的底）；
+       · **光**交给 SVG 滤镜 #aimIn：把形状的 alpha 模糊、反相、再裁回形状内部，
+         于是**边缘最亮、越往里越淡**，四个方向一样亮；半径由 SMIL 呼吸（低→高→低）。
+     颜色只有一个出口：`--aim-glow`（画在 `#map` 上，滤镜里的 feFlood 从 CSS 读它）。
+     `.v-lime` / `.v-blue` 这几个类只留给下面的旧版用 —— 新版不靠它们上色。 */
+#map{--aim-glow:var(--c-ink-hl)}
+#map #aimIn feFlood{flood-color:var(--aim-glow)}
+#map .cell.aim{
+  --aimc:var(--aim-glow);
+  stroke:var(--aimc);stroke-width:3.6;stroke-opacity:.95;
+  filter:url(#aimIn);
+}
 #map .cell.aim.d-稀疏{fill:color-mix(in srgb, var(--aimc) 10%, var(--c-board-denseThin))}
 #map .cell.aim.d-一般{fill:color-mix(in srgb, var(--aimc) 10%, var(--c-board-denseMid))}
 #map .cell.aim.d-密集{fill:color-mix(in srgb, var(--aimc) 10%, var(--c-board-denseDense))}
+/* 教父那一步＝一次**移动**，所以区里那层要和「能走到哪」同色同浓度（0.20，见 HOT.fillOp），
+   只有描边与光沿用 line 那一支（沉一点，压在纸底上不发飘）。 */
+#map .cell.aim.v-hot.d-稀疏{fill:color-mix(in srgb, var(--c-hot-fill) 20%, var(--c-board-denseThin))}
+#map .cell.aim.v-hot.d-一般{fill:color-mix(in srgb, var(--c-hot-fill) 20%, var(--c-board-denseMid))}
+#map .cell.aim.v-hot.d-密集{fill:color-mix(in srgb, var(--c-hot-fill) 20%, var(--c-board-denseDense))}
+
+/* 旧版（第 18 轮：外发光 ＋ 均匀色块，`aimFloat` 脉动）。
+   用户要求「不要从代码里彻底删除，只是暂时禁用」。要回退：
+   给 <body> 加 class="aim-legacy"，上面那三行新版就会被下面这些盖掉。 */
+body.aim-legacy #map .cell.aim{
+  --aimc:var(--c-ink-hl);stroke:var(--aimc);stroke-width:3.8;stroke-opacity:1;
+  filter:none;animation:aimFloat 1.6s ease-in-out infinite;
+}
+body.aim-legacy #map .cell.aim.v-lime{--aimc:var(--c-aim-lime)}
+body.aim-legacy #map .cell.aim.v-blue{--aimc:var(--c-aim-blue)}
+body.aim-legacy #map .cell.aim.v-hot{--aimc:var(--c-hot-line)}
 @keyframes aimFloat{0%,100%{filter:drop-shadow(0 0 5px var(--aimc)) drop-shadow(0 0 14px var(--aimc))}
   50%{filter:drop-shadow(0 0 8px var(--aimc)) drop-shadow(0 0 20px var(--aimc))}}
 #map .hotfill{
@@ -1386,13 +1406,25 @@ button.tag.dim{opacity:.55;border-style:dashed}
    只靠线的实／虚分辨：明置实线、暗置虚线且更淡。点一下和徽章一样能看解释。 */
 .idmk{
   display:inline-block;vertical-align:1.5px;margin-left:6px;cursor:pointer;
-  font-family:var(--f-ui);font-size:calc(9.5px * var(--ui));line-height:1;letter-spacing:.06em;
+  /* ★ 第 19 轮：这里写的 `font-family:var(--f-ui)` 是错的 —— --f-ui 是**字号**，
+     不是字族。浏览器丢掉这条声明，记号就继承了名字的衬线粗体（用户看到的样子）。
+     现在显式写无衬线、常规字重：它是一枚注解，不该和名字抢同一档笔触。 */
+  font-family:var(--f-sans);font-weight:400;
+  font-size:calc(9.5px * var(--ui));line-height:1;letter-spacing:.06em;
   padding:2px 4px 1.5px;border-radius:3px;
   border:1px solid var(--c-ui-textFaint);color:var(--c-ui-textDim);
   transition:.12s;
 }
-.idmk.off{border-style:dashed;border-color:var(--c-ui-lineSoft);color:var(--c-ui-textFaint);opacity:.85}
+/* 暗置 ＝ 明置的**阴阳面**（第 19 轮用户要求）：
+   明置是「描边 ＋ 同色字」（空心的），暗置就做成「同色底 ＋ 底色字」（实心的）。
+   以前暗置用虚线加更淡，读起来像「同一个东西的弱化版」，不像另一半。
+   两个都用主题色（--c-ui-textDim / --c-ui-panel），深浅两套各自生效。 */
+.idmk.off{
+  border-style:solid;border-color:var(--c-ui-textFaint);
+  background:var(--c-ui-textDim);color:var(--c-ui-panel);
+}
 .idmk:hover{color:var(--c-ui-text);border-color:var(--c-ui-textDim)}
+.idmk.off:hover{background:var(--c-ui-text);border-color:var(--c-ui-text)}
 
 /* 状态弹窗里「它从哪来／它带来什么」那一小栏：比正文小一号、左边一条细线。
    上下两个方向都能点（失能→来源，被震慑→后果），所以每条都是一个按钮。 */
@@ -1936,7 +1968,13 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
    来不及看清也不要紧 —— 同样的无效操作再做一遍，它就再出现一次。
    字数多的、或者会改变局面的提示，仍然走那个「不能这样做」的弹窗。 */
 .tipbox{
-  position:fixed;left:calc(22px * var(--ui));top:calc(46px * var(--ui));
+  /* 位置：**上边距与左边距必须一样**（第 19 轮用户指出）。
+     以前写死 `top:46px*ui`，而顶栏的真实高度是 44–53px（随字号 100%–160% 变）
+     —— 于是上边距 2–7px、左边距 22px*ui≈26px，两块白留得不一样多。
+     现在纵向用「顶栏实际高度 ＋ 同一个 gap」，由 JS 量出来写进 --top-h
+     （见 syncTopH()；量不到时退回 44px）。横向与纵向共用 --tip-gap。 */
+  --tip-gap:calc(22px * var(--ui));
+  position:fixed;left:var(--tip-gap);top:calc(var(--top-h,44px) + var(--tip-gap));
   transform:translateY(-8px);z-index:70;
   display:flex;align-items:center;gap:10px;
   padding:9px 9px 9px 14px;border-radius:3px;
@@ -2304,6 +2342,36 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
         </linearGradient>
         <filter id="lampBlur" x="-60%" y="-60%" width="220%" height="220%">
           <feGaussianBlur stdDeviation="18"/>
+        </filter>
+        <!-- 「请点一个地图上的区」用**内发光**（第 19 轮）。
+             做法（一条经典的内阴影配方）：
+               ① 把形状的 alpha 模糊成一团 → blur
+               ② SourceAlpha `out` blur ＝「有形状、但模糊已经不在」的那一圈
+                  —— 也就是**贴着边往里的一条带**（越往里越弱，形状外面恰好为 0）
+               ③ 给这条带上色 → 叠回原图
+             于是光从区的四边往里透，方向不分上下；缩放后也不会有「只有上沿亮」的错觉。
+             半径的「呼吸」由 JS 低频驱动（`breatheAim()`，约 12 步/秒）：
+             SMIL 的 <animate> 每帧都重跑一遍滤镜，14 个区实测从 118 fps
+             掉到 31 fps（软件光栅下）；改成每秒十来步，一秒钟只重算十几次，
+             而呼吸本身是慢动作，肉眼分不出 12 帧和 60 帧。
+             这也是为什么这里不写 SMIL —— 不是不能用，是太贵。
+             颜色不在属性里写死 —— feFlood 由 CSS 读 `--aim-glow`
+             （见样式：`#map #aimIn feFlood{flood-color:var(--aim-glow)}`）。 -->
+        <filter id="aimIn" x="-0.5%" y="-0.5%" width="101%" height="101%"
+                color-interpolation-filters="sRGB">
+          <feGaussianBlur id="aimBlur" in="SourceAlpha" stdDeviation="7" result="blur"/>
+          <feComposite in="SourceAlpha" in2="blur" operator="out" result="rim"/>
+          <!-- 那条带本来就偏淡（最亮处也只有 0.5，且被描边压住了最外沿）。
+               抬一档透明度，让它在浅色地图上也看得见；再亮就成霓虹了。 -->
+          <feComponentTransfer in="rim" result="rim2">
+            <feFuncA type="linear" slope="1.9"/>
+          </feComponentTransfer>
+          <feFlood flood-color="#000" result="c"/>
+          <feComposite in="c" in2="rim2" operator="in" result="glow"/>
+          <feMerge>
+            <feMergeNode in="SourceGraphic"/>
+            <feMergeNode in="glow"/>
+          </feMerge>
         </filter>
         <!-- 夜幕的 mask：白＝压暗，黑＝挖洞。
              现在只有一个用途：「开灯」—— 在建筑位置挖一个**放大并模糊**的洞，

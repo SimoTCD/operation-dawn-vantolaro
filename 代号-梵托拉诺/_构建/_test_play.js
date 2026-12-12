@@ -1653,7 +1653,8 @@ E.newGame(); toTurn(t => t.side === 'police' && t.phase === '昼');
   ok(det.revealed === true, '打死一个满血目标＝当众动手，攻击者明置（改前会被误判成暗袭）');
 }
 
-/* 补刀已经倒下的人 —— 这一条「不露脸」本来是规则，别被上一条修没了 */
+/* 打已经倒下的人（俗称「补刀」）—— 第 19 轮翻转：
+   它不是一次暗袭。目标躺着不额外送你隐藏，露不露脸只看这次攻击本身。 */
 E.newGame(); toTurn(t => t.side === 'police' && t.phase === '昼');
 {
   const Sx = E.S;
@@ -1664,7 +1665,7 @@ E.newGame(); toTurn(t => t.side === 'police' && t.phase === '昼');
   mob.hp = 0; mob.st.down = true; mob.st.downN = 3;
   E.startAct(det.id);
   E.perform('attack', { target: mob.id, atk: { n: '手枪', w: '手枪', dmg: 2, lth: '中', type: '枪弹' } });
-  ok(det.revealed === false, '补刀已经昏迷的人 → 不露脸（规则原样保留）');
+  ok(det.revealed === true, '昼间手枪打已昏迷的人 → 照常明置（目标躺着不算暗袭）');
 }
 
 /* 杀手夜间开枪仍然是暗袭：别把「杀手的能力」一起修掉了 */
@@ -1823,7 +1824,11 @@ head('暗袭 / 补刀');
   ok(r4.ok, '杀手能端狙击步枪', r4.why);
   ok(k4.revealed === true, '杀手用别的枪械也不算暗袭');
 
-  /* ⑤ 补刀：打已经失能的人，理由写「补刀」而不是「暗袭」 */
+  /* ⑤ 第 19 轮（用户 2026-12-12）：**没有「补刀」这条旁路**。
+     打一个生命值为 0 的人，露不露脸只由「这次攻击带不带暗袭」决定：
+       · 暗置的杀手夜间用手枪 → 有暗袭 → 不明置（哪怕对方已经躺在地上）
+       · 同一把枪挪到昼间     → 没有暗袭 → 明置
+     以前这里额外给了「目标已倒下＝天然暗袭」，那是规则里没有的东西。 */
   E.newGame();
   toTurn(t => t.side === 'mafia' && t.phase === '夜');
   const k5 = E.S.chars.find(c => c.roleId === 'hitman');
@@ -1831,10 +1836,30 @@ head('暗袭 / 补刀');
   v5.dist = k5.dist; v5.revealed = true; k5.revealed = false; v5.st.down = true; v5.st.downN = 3; v5.hp = 0;
   openAct(k5.id);
   E.S.log = [];
-  E.perform('attack', { target: v5.id, atk: melee });
+  const gun5 = E.check(k5, 'attack').opts.find(o => o.w === '手枪');
+  const r5 = E.perform('attack', { target: v5.id, atk: gun5 });
+  ok(r5.ok, '夜间用手枪打一个已昏迷的人', r5.why);
+  ok(v5.st.dead === true, '0 血的人再挨实际伤害就死（伤害规则，不是另一个动作）');
   const line5 = (E.S.log.filter(l => /未因这次攻击明置/.test(l.msg || '')).pop() || {}).msg || '';
-  ok(/补刀/.test(line5), '打已失能的人：日志写「补刀」', line5);
-  ok(!/暗袭/.test(line5), '补刀不再被说成「这次攻击具有暗袭」', line5);
+  ok(/暗袭/.test(line5), '夜间手枪＝暗袭：日志写「暗袭」', line5);
+  ok(!/补刀/.test(line5), '日志里不再出现「补刀」这个不存在的动作', line5);
+  ok(!k5.revealed, '有暗袭 → 攻击者不明置');
+  ok(!E.S.log.some(l => /补刀/.test(l.msg || '')), '整条日志里都没有「补刀」三个字',
+    E.S.log.map(l => l.msg).filter(x => /补刀/.test(x)).join(' | '));
+
+  /* ⑥ 同一把枪挪到昼间：没有暗袭，于是明置 —— 目标已经倒下也不豁免 */
+  E.newGame();
+  toTurn(t => t.side === 'mafia' && t.phase === '昼');
+  const k6 = E.S.chars.find(c => c.roleId === 'hitman');
+  const v6 = E.S.chars.find(c => c.side === 'police' && c.roleId !== 'mayor' && E.alive(c));
+  v6.dist = k6.dist; v6.revealed = true; k6.revealed = false; v6.st.down = true; v6.st.downN = 3; v6.hp = 0;
+  openAct(k6.id);
+  E.S.log = [];
+  const gun6 = E.check(k6, 'attack').opts.find(o => o.w === '手枪');
+  const r6 = E.perform('attack', { target: v6.id, atk: gun6 });
+  ok(r6.ok, '昼间用手枪打一个已昏迷的人', r6.why);
+  ok(v6.st.dead === true, '照样致死');
+  ok(k6.revealed === true, '昼间没有暗袭 → 攻击者明置（没有「补刀」这条旁路）');
 }
 
 /* ─── 9.6 教父能力（第 18 轮 · R166） ─── */

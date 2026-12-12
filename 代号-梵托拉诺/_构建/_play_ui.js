@@ -160,7 +160,9 @@ let GOD = false;
    而这两个事件偏偏要「点一个区」—— 在幽灵堆里选，等于让黑方玩家猜。
    所以这两个事件一开始选地区，就临时借用警方的眼睛；选完／取消／重开立刻还回去。
    只借**看**：不改回合、不改任何引擎状态。 */
-let EYE = null;                       // 'police' ＝ 临时借用警方视角
+let EYE = null;                       /* 'police' ／ 'mafia' ＝ 临时借谁的眼睛。
+   两个用户：血债事件（举报／空降）借警方，教父能力借黑方 —— 都是「另一个人
+   正在做选择」，用错视角就等于让他在幽灵堆里点。 */
 const eyeSide = () => EYE || E.curTurn().side;
 /* 调试：「允许直接跳过回合」（第 15 轮）。开了之后双击 P 就能把当前回合走完，
    什么都不做。和 GOD 一样**不写存档、不进 PREFS** —— 它是临时试玩用的梯子，
@@ -1825,11 +1827,14 @@ function gfDoUse(id) {
   renderAll();
   const c = E.byId(id);
   if (!c || !c.st.gfStep) return;
+  /* 那一步是一次**移动**，所以高亮用「能走到哪」的青绿（'hot'），不用情报那支青柠；
+     同时临时借**黑方**的眼睛 —— 教父刚把自己变回暗置，在警方视角下他是一枚幽灵，
+     让黑方玩家在看不见自己的地方点一步是说不过去的（第 19 轮用户要求）。 */
   askDistrictTarget(E.DIST[c.dist].adj.slice(), L('gf.move.title'), (k) => {
     const rr = E.gfStep(id, k);
     if (!rr || rr.ok === false) return toast((rr && rr.why) || L('gf.move.fail'));
     renderAll();
-  }, false, 'lime');
+  }, false, 'hot', 'mafia');
   if (AIM) AIM.dcancel = () => E.gfStepCancel(id);
 }
 
@@ -3121,6 +3126,22 @@ function run(fn) {
    「不能这样做」的调用点不用一个个去改，短的自然就变轻了。
    ──────────────────────────────────────────────────────────────── */
 let TIP_T = 0;
+
+/* 顶栏的真实高度 → `--top-h`（第 19 轮）。
+   用户实测：短提示框「距顶栏的上边距」和「距屏幕左边的左边距」不相等。
+   根因是 `.tipbox` 的 `top` 写死 46px*ui，而顶栏高度是「9px*2 内边距 ＋ 一行字」，
+   字号 100% 时 44、100% 往上还会再长 —— 于是上边距 2–7px，左边距却有 22px*ui。
+   现在纵向 = 顶栏高度 ＋ 那道 gap，横向 = 同一道 gap，两边必然相等。
+   只在 tip() 里量：一条提示最多亮几秒，省掉一个 resize 监听器也省掉一处会失灵的记忆。 */
+function syncTopH() {
+  const t = document.querySelector('#app > .top');
+  if (!t) return;
+  /* 不取整：顶栏高度多半带小数（9px×2 内边距 ＋ 一行 1.55 倍行高），
+     四舍五入会让上边距比左边距多出零点几像素 —— 既然这一轮的判据是「两边相等」，
+     就别在半路把它改掉。 */
+  const h = t.getBoundingClientRect().height;
+  if (h > 20) document.documentElement.style.setProperty('--top-h', h.toFixed(2) + 'px');
+}
 /* 短提示消失时要做的事（二次确认靠它：超时／点叉号 = 取消这次操作）。
    只在「自己消失」时调用；被 hideTip 主动收掉的（Esc、按了别的键）不算 ——
    那两条路由调用方自己收尾，否则会把刚清掉的状态又清一遍。 */
@@ -3139,6 +3160,7 @@ function hideTip() {
 function tip(msg, ms, onClose) {
   const box = $('#tipbox'), tx = $('#tip-msg'), bar = $('#tip-bar');
   if (!box || !tx) return;
+  syncTopH();               // 纵向位置跟着顶栏的真实高度走（见上面的注释）
   /* 短提示**只有一句话 ＋ 一个叉号**（2026-12-08 第 4 轮）。
      以前这里还挂过「确定／取消」两颗按钮做二次确认 —— 去掉了：
      能用鼠标的时候，玩家直接去右边栏点动作就好，凭两颗按钮再确认一遍
@@ -3390,14 +3412,16 @@ function askBuildingTarget(pairs, label, hint, cb) {
 /* sticky：血债阈值事件那种「必须选」的地区点名。
    它们没有「以后再说」——跳过就等于这次事件凭空没发生（举报不作数、特警不落地），
    所以取消按钮藏掉、Esc 也挡回来。 */
-/* tone：这颗高亮用什么颜色（'' ／ 'lime' ／ 'blue'）。
-   eye ：要不要临时借用警方视角（只有血债事件借 —— 见 EYE 的注释）。 */
+/* tone：这颗高亮用什么颜色（'' ／ 'lime' ／ 'blue' ／ 'hot'）。
+   eye ：临时借谁的眼睛。'police' 给血债事件（民众举报／特警空降），
+         'mafia' 给教父能力（第 19 轮）——它们都是「另一个人正在做选择」，
+         用错视角就等于让人在幽灵堆里点。见 EYE 的注释。 */
 function askDistrictTarget(list, label, cb, sticky, tone, eye) {
   const ks = (list || []).filter(Boolean);
   if (!ks.length) return abortAct(L('aim.empty.dist'));
   holdKeep();
   AIM = { dpool: new Set(ks), label, dcb: cb, sticky: !!sticky, tone: tone || '' };
-  EYE = eye ? 'police' : null;
+  EYE = eye || null;
   renderAll();
 }
 
@@ -3455,6 +3479,30 @@ function aimPickDistrict(k) {
   cb(k);
 }
 
+/* 内发光的「呼吸」（第 19 轮）：半径 4 → 11 → 4 循环，约 12 步/秒。
+   为什么不交给 CSS/SMIL：滤镜一旦被动画驱动，浏览器**每帧**都要重跑一遍
+   （14 个区实测 118 → 31 fps）。呼吸是慢动作，一秒十几步和六十步看不出区别，
+   而开销差四倍。停在哪里很重要：没有 AIM 的时候必须停，否则它在后台一直烧。 */
+const AIM_BLUR = { min: 4, max: 11, ms: 2400, step: 80 };
+let AIM_BR = 0;
+function breatheAim() {
+  const f = document.querySelector('#aimBlur');
+  if (!f) return;
+  const on = !!AIM;
+  if (!on) {
+    if (AIM_BR) { clearInterval(AIM_BR); AIM_BR = 0; }
+    return;
+  }
+  if (AIM_BR) return;                       // 已经在呼吸了
+  const t0 = performance.now();
+  AIM_BR = setInterval(() => {
+    if (!AIM) { clearInterval(AIM_BR); AIM_BR = 0; return; }
+    /* 余弦：0 → π 走一个来回，所以最小值时两端速度都是 0（不会突然折返）。 */
+    const k = (1 - Math.cos((performance.now() - t0) / AIM_BLUR.ms * 2 * Math.PI)) / 2;
+    f.setAttribute('stdDeviation', (AIM_BLUR.min + (AIM_BLUR.max - AIM_BLUR.min) * k).toFixed(2));
+  }, AIM_BLUR.step);
+}
+
 function renderAim() {
   const bar = $('#aimbar');
   if (!bar) return;
@@ -3462,9 +3510,15 @@ function renderAim() {
      真因在这一行 —— 收掉 AIM 之后 renderAim 会**提前 return**，
      于是 `#map .cell.aim` 这些类谁也没摘。高亮是画在 SVG 格子上的，
      不跟着状态走，就永远留着。所以先把类摘干净，再判断要不要画。 */
+  /* 高亮的颜色只有一个出口：`#map` 上的 `--aim-glow`（滤镜里的 feFlood 读它，
+     区内那层 color-mix 与描边也读它的别名 --aimc）。v-* 类只留给旧版样式。 */
+  const MAP = $('#map');
+  const TONE_VAR = { lime: '--c-aim-lime', blue: '--c-aim-blue', hot: '--c-hot-line' };
+  if (MAP) MAP.style.setProperty('--aim-glow',
+    `var(${TONE_VAR[AIM && AIM.tone] || '--c-ink-hl'})`);
   document.querySelectorAll('#map .cell.aim').forEach(el =>
-    el.classList.remove('aim', 'v-lime', 'v-blue'));
-  if (!AIM) { bar.hidden = true; bar.innerHTML = ''; return; }
+    el.classList.remove('aim', 'v-lime', 'v-blue', 'v-hot'));
+  if (!AIM) { bar.hidden = true; bar.innerHTML = ''; breatheAim(); return; }
   bar.hidden = false;
   const what = AIM.dpool
     ? `点击地图上发亮的地区（${AIM.dpool.size} 个可选）`
@@ -3486,6 +3540,7 @@ function renderAim() {
        没有 tone 的（理论上不该有）退回金色那支。 */
     if (AIM.tone) el.classList.add('v-' + AIM.tone);
   });
+  breatheAim();
 }
 
 /* 制伏：先选人，再选用哪根绳／哪副铐。

@@ -948,10 +948,10 @@ function damage(target, amount, type, opts) {
 
   // ⑤ 判结果
   const real = before - target.hp;
-  /* 补刀判据用「修正后仍打进来的伤害」，不是「实际扣了多少血」。
-     0 血的人血已经是 0，real 恒为 0 —— 用 real 判命中会让补刀永远不触发
+  /* 判据用「修正后仍打进来的伤害」，不是「实际扣了多少血」。
+     0 血的人血已经是 0，real 恒为 0 —— 用 real 判命中会让这条规则永远不触发
      （实测：0 血市长挨弹簧刀，日志写「被完全挡住，未受伤」，人没死）。
-     护甲吸干净、受保护减到 0 时 dmg=0，仍算没打进去，不触发补刀。 */
+     护甲吸干净、受保护减到 0 时 dmg=0，仍算没打进去，不触发。 */
   const hit = dmg > 0;
 
   // 日志一句话说清三件事：谁、吃了多少点什么伤害、这一击多致命。
@@ -975,9 +975,11 @@ function damage(target, amount, type, opts) {
   (target.hits = target.hits || []).push({ by, amount: raw, type, lethal, item, t: S.turn });
   if (target.hits.length > 12) target.hits.shift();
 
-  // 处于 0 血或昏迷 → 再挨任何实伤即死（§9.8）
+  /* 处于 0 血或昏迷 → 再挨任何实伤即死（§9.8）。
+     死因写「生命值为 0 时受到伤害」而不是「补刀」——「补刀」是俗称，
+     规则里没有这个动作（用户 2026-12-12 第 19 轮的话）。 */
   if (hit && (before === 0 || target.st.down)) {
-    kill(target, `${lethal}致命·补刀`);
+    kill(target, `${lethal}致命·生命值为 0 时受到伤害`);
     return { real, hit, killed: true };
   }
   if (target.hp === 0 && dmg > 0) {
@@ -1624,26 +1626,28 @@ function restrain(t, by, tool) {
       是假话（用户实测：明置的杀手近身攻击，日志却说他有暗袭）。
    ② **杀手只认手枪**（数据表：「夜间用手枪发动的攻击具有暗袭」）。
       以前写成 `isGun()`，于是夜间端一把狙击步枪／别的枪械也算暗袭 —— 表里没这句。
-   ③ **补刀单独说一声**：打已经倒下的人天然不露脸，那不是「这次攻击有暗袭」，
-      而是「对方已经没有目击能力」。两件事分开写，玩家才读得懂日志。 */
+   ③ ~~补刀单独说一声~~ → **第 19 轮删掉**，见下。
+   ★ 第 19 轮（用户 2026-12-12）：「规则里可没说补刀不算攻击。补刀只是一个俗称。
+   不存在『补刀』这样一个动作。……暗袭是一个关键词。带有暗袭的攻击让攻击者
+   不因为这次攻击而暴露自己。」
+   所以「打一个已经倒下的人露不露脸」**没有第二条判据** —— 只看这次攻击本身带不带
+   暗袭，和目标还剩多少血无关：
+     · 暗置的杀手夜间用手枪 → 有暗袭 → 不露脸（哪怕对方已经躺在地上）
+     · 同一个人白天用手枪     → 没有暗袭 → 露脸
+   以前这里有一行 `if (wasDown) return '<b>补刀</b>'`，等于凭「目标已倒下」额外发了一次
+   暗袭 —— 那条规则是我上一轮凭设计感补的，数据表与用户的理解里都没有它。
+   （原本写的是「天然暗袭」，理由写在规则书里；现在一并撤掉。） */
 const QUIET_AMBUSH = '<b>暗袭</b>';
-function silentWhy(c, t, atk, wasIncap) {
+function silentWhy(c, t, atk) {
   if (c.revealed) return '';
   if (SPECIAL.some(k => t.dist === k) && c.dist === t.dist) return '';  // 特殊建筑里暗袭无效
-  /* 「打已经倒下的人不露脸」看的是**开枪之前**的状态。
-     以前这里直接读 `t.st.down || t.hp === 0`，而两处调用都在伤害结算**之后** ——
-     一个满血目标被打到 0 的那一刻，正好满足「hp === 0」，于是连私家侦探
-     白天用手枪都可能被判成暗袭（2026-12-11 用户实测）。现在由调用方把
-     「打之前」的结论传进来；没传时才现读（保持向后兼容）。 */
-  const wasDown = wasIncap != null ? !!wasIncap : !!(t.st.down || t.hp === 0);
-  if (wasDown) return '<b>补刀</b>';
   if (atk.w === '毒针') return QUIET_AMBUSH;
   if (hasRole(c, 'hitman') && curTurn().phase === '夜' && atk.w === '手枪') return QUIET_AMBUSH;
   if (hasRole(c, 'sniper') && curTurn().phase === '夜' && atk.w === '狙击步枪') return QUIET_AMBUSH;
   if (hasItem(c, '消音器') && isGun(atk.w || '') && !isShotgun(atk.w || '')) return QUIET_AMBUSH;
   return '';
 }
-const silentAttack = (c, t, atk, wasIncap) => !!silentWhy(c, t, atk, wasIncap);
+const silentAttack = (c, t, atk) => !!silentWhy(c, t, atk);
 
 function performRaw(name, p) {
   name = actId(name);                /* 同上 */
@@ -1678,9 +1682,6 @@ function performRaw(name, p) {
       }
       if (!seenBy(t, c.side)) return bad('你看不见目标（目标须已明置，或正被己方监视）');
       log('sys', `<b>${NM(c)}</b> 攻击 <b>${NM(t)}</b>（${atk.n}）`);
-      /* 先记下「打之前」他是不是已经倒下 —— 暗袭那条判据要的是这个，
-         而不是伤害结算完之后的结果（见 silentAttack 的注释）。 */
-      const wasIncap = !!(t.st.down || t.hp === 0);
       const res = damage(t, atk.dmg, atk.type, { ignoreArmor: atk.ignore, lethal: atk.lth, by: c, item: atk.n });
       if (atk.w === '电击枪' && res.real > 0) stun(t, '电击枪');
       if (atk.w === '毒针') {
@@ -1692,8 +1693,8 @@ function performRaw(name, p) {
       // 血债：黑方打关键角色，一次结算 +1（被挡也算）
       if (c.side === 'mafia' && t.tier === '关键角色') blood(1, `对 ${NM(t)} 的伤害事件`);
       if (res.killed) onKilledBy(t, c.side);
-      // 暗袭／补刀：两个理由分开写，读日志的人才知道该防哪一样
-      const whyQuiet = silentWhy(c, t, atk, wasIncap);
+      /* 露不露脸只看「这次攻击带不带暗袭」（第 19 轮：没有「补刀」这条旁路）。 */
+      const whyQuiet = silentWhy(c, t, atk);
       if (whyQuiet) log('sys', `${NM(c)} 未因这次攻击明置（${whyQuiet}）`);
       else reveal(c, '当众动手');
       break;
@@ -1954,11 +1955,10 @@ function performRaw(name, p) {
       const pierce = !eff || /无视防具/.test(eff);
       const lth = eff ? lethalOf(eff) : '高';
       log('sys', `<b>${NM(c)}</b> 狙击了 <b>${NM(t)}</b>（造成 ${dmg} 点${dtype}伤害${pierce ? '，无视防具' : ''}）`);
-      const wasIncapS = !!(t.st.down || t.hp === 0);
       const res = damage(t, dmg, dtype, { ignoreArmor: pierce, lethal: lth, by: c, item: '狙击步枪' });
       if (c.side === 'mafia' && t.tier === '关键角色') blood(1, `对 ${NM(t)} 的伤害事件`);
       if (res.killed) onKilledBy(t, c.side);
-      const whyQuietS = silentWhy(c, t, { w: '狙击步枪' }, wasIncapS);
+      const whyQuietS = silentWhy(c, t, { w: '狙击步枪' });
       if (whyQuietS) log('sys', `${NM(c)} 未因这次攻击明置（${whyQuietS}）`);
       else reveal(c, '当众开枪');
       break;
