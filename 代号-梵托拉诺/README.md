@@ -46,7 +46,7 @@
 │    _export_rules.py          xlsx → 产出/rules.json
 │    _play_build.py            rules.json + 文案 + js → 单文件 html
 │    check_all.py              体检：缺键 / 死键 / 面板 / 附赠 / 开局布置 / 伤害类型 / id / 旧名回潮 / 昼夜 / JS 语法 / 产物过期
-│    _test_play.js             393 条对局断言
+│    _test_play.js             427 条对局断言
 │    _找文案.py                「这句话在哪几处出现」
 │    _play_engine.js           规则引擎（只判定，不碰界面）
 │    _play_ui.js               界面层（读引擎，画界面）

@@ -655,11 +655,23 @@ body.stat-left aside{width:calc(366px * var(--ui))}
 #map .cell:hover{filter:brightness(1.035)}
 #map .cell.sel{stroke:var(--c-ink-main);stroke-width:3;stroke-opacity:.8}
 /* 等玩家在地图上点一个区（民众举报）：跟棋子/建筑共用「发亮 + 轻微浮动」这一套 */
-#map .cell.aim{stroke:var(--c-ink-hl);stroke-width:3;stroke-opacity:.95;
-  filter:drop-shadow(0 0 3px var(--c-ink-hl)) drop-shadow(0 0 9px var(--c-ink-hl));
+/* 三种用途三种颜色（第 17 轮）：--aimc 是「这一颗用什么颜色」的唯一出口，
+   描边和光晕都读它 —— 光晕写在 keyframes 里，所以不能各写一份。 */
+/* 第 18 轮：光晕放大一档。以前外发光只有 3/9 px，缩到整张地图看时
+   那圈边细得像一条线，和密集区的描边（也是 3px）混在一起。
+   现在外发光 5/14、脉动到 8/20，并且**区内也透一层同色**（下面三行 fill）——
+   「内发光」不用额外元素：把区自己的底色和这道色按比例混出来，
+   密度带来的深浅还留着（稀疏／一般／密集各自混各自的底），
+   所以玩家仍然看得出这块地有多挤。 */
+#map .cell.aim{--aimc:var(--c-ink-hl);stroke:var(--aimc);stroke-width:3.8;stroke-opacity:1;
   animation:aimFloat 1.6s ease-in-out infinite}
-@keyframes aimFloat{0%,100%{filter:drop-shadow(0 0 3px var(--c-ink-hl)) drop-shadow(0 0 9px var(--c-ink-hl))}
-  50%{filter:drop-shadow(0 0 5px var(--c-ink-hl)) drop-shadow(0 0 13px var(--c-ink-hl))}}
+#map .cell.aim.v-lime{--aimc:var(--c-aim-lime)}
+#map .cell.aim.v-blue{--aimc:var(--c-aim-blue)}
+#map .cell.aim.d-稀疏{fill:color-mix(in srgb, var(--aimc) 10%, var(--c-board-denseThin))}
+#map .cell.aim.d-一般{fill:color-mix(in srgb, var(--aimc) 10%, var(--c-board-denseMid))}
+#map .cell.aim.d-密集{fill:color-mix(in srgb, var(--aimc) 10%, var(--c-board-denseDense))}
+@keyframes aimFloat{0%,100%{filter:drop-shadow(0 0 5px var(--aimc)) drop-shadow(0 0 14px var(--aimc))}
+  50%{filter:drop-shadow(0 0 8px var(--aimc)) drop-shadow(0 0 20px var(--aimc))}}
 #map .hotfill{
   fill:var(--c-hot-fill);fill-opacity:var(--c-hot-fillOp);
   stroke:var(--c-hot-line);stroke-width:1.6;stroke-opacity:var(--c-hot-lineOp);
@@ -1353,6 +1365,47 @@ button.tag:hover{border-color:var(--c-ui-textDim);color:var(--c-ui-text)}
 button.tag.good:hover{border-color:var(--c-ui-ok);color:var(--c-ui-ok)}
 button.tag.bad:hover{border-color:var(--c-ui-danger);color:var(--c-ui-danger)}
 button.tag.warn:hover{border-color:var(--c-ink-amber);color:var(--c-ink-amber)}
+/* 上位状态那颗（「失能」）在设置里打开时，比具体的源状态淡一档：
+   同一件事的两种说法不该同样响（第 16 轮 S1）。 */
+button.tag.dim{opacity:.55;border-style:dashed}
+
+/* 状态行里可点的词（第 16 轮 S1 方案 A）。
+   刻意做成「看起来是文字」：下面一条极淡的点线，悬停才变实 ——
+   它不该和一排徽章抢层级，也不该让整行变成按钮。
+   触屏上没有悬停，所以点线是**常驻**的：手指也有东西可瞄。 */
+.stlnk{
+  cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:1px;
+  text-underline-offset:3px;text-decoration-color:var(--c-ui-lineSoft);
+}
+.stlnk:hover{text-decoration-style:solid;text-decoration-color:var(--c-ui-textFaint);color:var(--c-ui-text)}
+
+/* 名字旁的身份记号（第 18 轮）：明置／暗置。
+   它是**身份**（别人看不看得见你），不是「此刻的处境」—— 所以不进徽章那一排，
+   也不借用「好／警告」那套颜色：那套颜色说的是「这对你是好是坏」，
+   而明置对警方是好事、对黑方是坏事，同一个颜色会在两边说反话。
+   只靠线的实／虚分辨：明置实线、暗置虚线且更淡。点一下和徽章一样能看解释。 */
+.idmk{
+  display:inline-block;vertical-align:1.5px;margin-left:6px;cursor:pointer;
+  font-family:var(--f-ui);font-size:calc(9.5px * var(--ui));line-height:1;letter-spacing:.06em;
+  padding:2px 4px 1.5px;border-radius:3px;
+  border:1px solid var(--c-ui-textFaint);color:var(--c-ui-textDim);
+  transition:.12s;
+}
+.idmk.off{border-style:dashed;border-color:var(--c-ui-lineSoft);color:var(--c-ui-textFaint);opacity:.85}
+.idmk:hover{color:var(--c-ui-text);border-color:var(--c-ui-textDim)}
+
+/* 状态弹窗里「它从哪来／它带来什么」那一小栏：比正文小一号、左边一条细线。
+   上下两个方向都能点（失能→来源，被震慑→后果），所以每条都是一个按钮。 */
+.stsub{margin-top:12px;padding-left:10px;border-left:2px solid var(--c-ui-line);}
+.sth{font-size:calc(10px * var(--ui));letter-spacing:.18em;color:var(--c-ui-textFaint);margin-bottom:6px}
+.str{display:flex;gap:8px;align-items:baseline;margin:5px 0}
+.str .stn{font-size:calc(10.5px * var(--ui));line-height:1.7;color:var(--c-ui-textDim);min-width:0}
+button.stjump{
+  flex:none;background:none;font-family:inherit;cursor:pointer;
+  font-size:calc(10.5px * var(--ui));color:var(--c-ui-text);
+  border:1px solid var(--c-ui-lineSoft);border-radius:2px;padding:1.5px 6px;
+}
+button.stjump:hover{border-color:var(--c-ui-textDim)}
 
 /* 物品名后面的「非法 1」：不要做成徽章，做成紧贴名字的小尾巴 ——
    它是一条**价格**，不是一条禁令，视觉上不该和状态标签（明置／昏迷）等重。 */

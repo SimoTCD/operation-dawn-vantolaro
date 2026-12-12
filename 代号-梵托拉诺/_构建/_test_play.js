@@ -1606,11 +1606,32 @@ head('状态表：数据表是唯一真源');
   ok(new Set(ids).size === ids.length, '状态 id 不重复', ids.join(','));
   ok(st.every(s => /^[A-Za-z][A-Za-z0-9_-]*$/.test(s.id || '')), '状态 id 全 ASCII');
   ok(st.every(s => (s.note || '').trim()), '每条状态都有「说明」');
-  ok(st.every(s => ['徽章', '状态行', '两者', '名词'].includes(s.pos)), '「位置」值域合法',
+  ok(st.every(s => ['徽章', '状态行', '两者', '名字', '名词'].includes(s.pos)), '「位置」值域合法',
      st.map(s => s.pos).join(','));
+  /* 第 18 轮：明置／暗置是**身份**，不进徽章那一排 —— 它长在名字旁边。
+     这条钉住的是「徽章只说处境」这个决定，不是排版细节。 */
+  ok(st.filter(s => ['revealed', 'hidden'].includes(s.id)).every(s => s.posKind === 'name'),
+     '明置／暗置长在「名字」上（不进徽章）',
+     st.filter(s => ['revealed', 'hidden'].includes(s.id)).map(s => s.posKind).join(','));
+  /* 「处境」里真正长在徽章上的是这四条：失能（上位）、受保护、正在监视、失踪。
+     被震慑／昏迷／被制伏在表里是**状态行**，它们上徽章是 S1 的「父状态优先」
+     把它顶上去了（见 stSources），不是「位置」列说了算 —— 两件事别混。 */
+  ok(['incapacitated', 'protected', 'watching', 'missing']
+       .every(id => { const one = st.find(s => s.id === id); return one && (one.posKind === 'badge' || one.posKind === 'both'); }),
+     '处境类状态仍然上徽章', '');
   ok(st.some(s => s.id === 'incapacitated' && s.pos === '徽章'), '新增「失能」，长在徽章位上');
   ok(st.some(s => s.id === 'captured' && /\{where\}/.test(s.badge)), '「被囚禁」的徽章保留 {where}');
   ok(st.some(s => s.id === 'watching' && /\{who\}/.test(s.badge)), '「正在监视」的徽章保留 {who}');
+  /* 第 16 轮：界面上的「父状态优先」是**从说明里读**「陷入 X 状态」这句话建的
+     （ST_GIVES / ST_GIVEN）。所以这句话不是文风、是数据契约 ——
+     哪条说明改掉了，徽章上就会退回那个抽象的「失能」。 */
+  const givers = ['carried', 'subdued', 'stunned', 'unconscious', 'captured'];
+  const noWord = givers.filter(x => {
+    const one = st.find(y => y.id === x);
+    return !one || String(one.note || '').indexOf('陷入失能状态') < 0;
+  });
+  ok(noWord.length === 0, '五个「失能源」都写了「陷入失能状态」（界面靠这句建父子层级）',
+     noWord.join(',') || '—');
   /* 旧 id 必须彻底消失：它们曾是文案键，留一个就说明有一处没搬干净 */
   const legacy = ['watch', 'restraint', 'stun', 'down', 'jailed', 'prison'];
   const bad = legacy.filter(x => ids.includes(x));
@@ -1740,6 +1761,137 @@ head('调试 · 透支行动');
   ok(r4.ok === false, '关掉透支后重新拦截动作', r4.why);
   const r5 = E.move(c.id, from);
   ok(r5 === false, '关掉透支后步数 ≤0 不能再走');
+}
+
+/* ─── 9.5 暗袭／补刀：谁不露脸（第 18 轮） ─── */
+head('暗袭 / 补刀');
+{
+  E.newGame();
+  toTurn(t => t.side === 'mafia' && t.phase === '夜');
+  const k = E.S.chars.find(c => c.roleId === 'hitman');
+  const victim = () => E.S.chars.find(c => c.side === 'police' && c.roleId !== 'mayor' && E.alive(c));
+  const quietLog = () => E.S.log.filter(l => /未因这次攻击明置/.test(l.msg || '')).map(l => l.msg);
+  const melee = { n: '近身攻击', dmg: 1, lth: '低', type: '无类型', rng: 0 };
+
+  /* ① 已经明置的人：这句「未因这次攻击明置」是假话，不许再报 */
+  const v1 = victim(); v1.dist = k.dist; v1.revealed = true;
+  k.revealed = true;
+  openAct(k.id);
+  E.S.log = [];
+  const r1 = E.perform('attack', { target: v1.id, atk: melee });
+  ok(r1.ok, '明置的杀手能近身攻击', r1.why);
+  ok(quietLog().length === 0, '已明置的人：不再报「未因这次攻击明置」', quietLog().join(' | '));
+
+  /* ② 杀手夜间端手枪：这才有暗袭，而且他真的没被明置 */
+  E.newGame();
+  toTurn(t => t.side === 'mafia' && t.phase === '夜');
+  const k2 = E.S.chars.find(c => c.roleId === 'hitman');
+  const v2 = E.S.chars.find(c => c.side === 'police' && c.roleId !== 'mayor' && E.alive(c));
+  v2.dist = k2.dist; v2.revealed = true; k2.revealed = false;
+  openAct(k2.id);
+  E.S.log = [];
+  const gun = E.check(k2, 'attack').opts.find(o => o.w === '手枪');
+  const r2 = E.perform('attack', { target: v2.id, atk: gun });
+  ok(r2.ok, '杀手用手枪攻击', r2.why);
+  ok(!k2.revealed, '夜间手枪＝暗袭：杀手没有被明置');
+  ok(/暗袭/.test((E.S.log.filter(l => /未因这次攻击明置/.test(l.msg || '')).pop() || {}).msg || ''),
+    '日志写的是「暗袭」', quietLog().join(' | '));
+
+  /* ③ 杀手夜间近身攻击：表里没这句，所以要明置 */
+  E.newGame();
+  toTurn(t => t.side === 'mafia' && t.phase === '夜');
+  const k3 = E.S.chars.find(c => c.roleId === 'hitman');
+  const v3 = E.S.chars.find(c => c.side === 'police' && c.roleId !== 'mayor' && E.alive(c));
+  v3.dist = k3.dist; v3.revealed = true; k3.revealed = false;
+  openAct(k3.id);
+  E.S.log = [];
+  E.perform('attack', { target: v3.id, atk: melee });
+  ok(k3.revealed === true, '杀手夜间**近身攻击**必须明置（特性只写手枪）');
+  ok(quietLog().length === 0, '近身攻击不报暗袭', quietLog().join(' | '));
+
+  /* ④ 杀手夜间端狙击步枪：也不是手枪，照样明置（以前 isGun 把枪械全算进去） */
+  E.newGame();
+  toTurn(t => t.side === 'mafia' && t.phase === '夜');
+  const k4 = E.S.chars.find(c => c.roleId === 'hitman');
+  const v4 = E.S.chars.find(c => c.side === 'police' && c.roleId !== 'mayor' && E.alive(c));
+  v4.dist = k4.dist; v4.revealed = true; k4.revealed = false;
+  k4.held.push({ name: '狙击步枪' });
+  openAct(k4.id);
+  const rifle = E.check(k4, 'attack').opts.find(o => o.w === '狙击步枪');
+  E.S.log = [];
+  const r4 = E.perform('attack', { target: v4.id, atk: rifle });
+  ok(r4.ok, '杀手能端狙击步枪', r4.why);
+  ok(k4.revealed === true, '杀手用别的枪械也不算暗袭');
+
+  /* ⑤ 补刀：打已经失能的人，理由写「补刀」而不是「暗袭」 */
+  E.newGame();
+  toTurn(t => t.side === 'mafia' && t.phase === '夜');
+  const k5 = E.S.chars.find(c => c.roleId === 'hitman');
+  const v5 = E.S.chars.find(c => c.side === 'police' && c.roleId !== 'mayor' && E.alive(c));
+  v5.dist = k5.dist; v5.revealed = true; k5.revealed = false; v5.st.down = true; v5.st.downN = 3; v5.hp = 0;
+  openAct(k5.id);
+  E.S.log = [];
+  E.perform('attack', { target: v5.id, atk: melee });
+  const line5 = (E.S.log.filter(l => /未因这次攻击明置/.test(l.msg || '')).pop() || {}).msg || '';
+  ok(/补刀/.test(line5), '打已失能的人：日志写「补刀」', line5);
+  ok(!/暗袭/.test(line5), '补刀不再被说成「这次攻击具有暗袭」', line5);
+}
+
+/* ─── 9.6 教父能力（第 18 轮 · R166） ─── */
+head('教父能力');
+{
+  E.newGame(); E.beginTurn();
+  const gf = E.S.chars.find(c => c.roleId === 'godfather');
+  ok(!!gf, '名册里有教父');
+  ok(!gf.revealed, '教父开局是暗置');
+  ok(!gf.st.gfUsed, '能力开局未用');
+
+  /* ① 被明置 → 挂旗子（界面据此问一句），但**没有**自动用掉 */
+  E.reveal(gf, '测试');
+  ok(gf.st.gfAsk === true, '被明置时挂上「要不要用」的旗子');
+  ok(gf.revealed && !gf.st.gfUsed, '还没发动：仍明置、能力还在');
+
+  /* ② 发动：暗置 + 记已用 + 给一步 */
+  const okUse = E.gfUse(gf.id);
+  ok(okUse.ok, '能发动', okUse.why);
+  ok(!gf.revealed, '发动后重新暗置');
+  ok(gf.st.gfUsed === true, '记下「本局已用」');
+  ok(!gf.st.gfAsk, '待决定的旗子收掉了');
+  ok(gf.st.gfStep === true, '给了一次「可以立刻走一步」');
+
+  /* ③ 那一步：只到邻区，走完旗子收掉，不能连着走 */
+  const from = gf.dist;
+  const adj = E.DIST[from].adj;
+  const far = E.ORDER.find(k => k !== from && !adj.includes(k));
+  const badStep = E.gfStep(gf.id, far);
+  ok(badStep.ok === false, '不能一步走到非邻区', badStep.why);
+  const st1 = E.gfStep(gf.id, adj[0]);
+  ok(st1.ok, '能走到邻区', st1.why);
+  ok(gf.dist === adj[0], '位置真的变了', gf.dist);
+  ok(!gf.st.gfStep, '走完这一格，旗子收掉');
+  ok(E.gfStep(gf.id, adj[1]).ok === false, '只有一步，不能接着走');
+
+  /* ④ 用过之后再被明置：不再问 */
+  E.reveal(gf, '再次');
+  ok(!gf.st.gfAsk, '能力用过后，再次被明置不再问一句');
+
+  /* ⑤ 拒绝：旗子放掉，人还是明置的，能力留着 */
+  E.newGame(); E.beginTurn();
+  const gf2 = E.S.chars.find(c => c.roleId === 'godfather');
+  E.reveal(gf2, '测试');
+  E.gfDecline(gf2.id);
+  ok(!gf2.st.gfAsk, '拒绝之后旗子放掉');
+  ok(gf2.revealed === true && !gf2.st.gfUsed, '拒绝：仍是明置，能力没用掉');
+  ok(E.gfUse(gf2.id).ok === false, '拒绝之后再「发动」不成立（人已经不明置了）');
+
+  /* ⑥ 被打死的那一刻不挂旗子 —— 死人没有「要不要用能力」 */
+  E.newGame(); E.beginTurn();
+  const gf3 = E.S.chars.find(c => c.roleId === 'godfather');
+  E.reveal(gf3, '测试');
+  gf3.st.dead = true;
+  gf3.st.gfAsk = false;
+  E.reveal(gf3, '尸体被看见');
+  ok(!gf3.st.gfAsk, '死亡的人不再挂「要不要用能力」');
 }
 
 /* ─── 10. 整局推进 ─── */

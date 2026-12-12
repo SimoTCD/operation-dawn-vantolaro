@@ -135,6 +135,19 @@ HOT = dict(
     ink='#2FA98C',
 )
 
+# 血债事件／情报选区的「描边高亮」（第 17 轮）。
+# 和 HOT 是两套东西，别合并：
+#   HOT  ＝ 「这一步能走到哪」——**填满的一片**（蒙版压在区的形状上）
+#   AIM  ＝ 「请点一个区」——**描边在呼吸**（只有边和光晕，区里什么都不盖）
+# 三种用途三种颜色，靠「哪件事」记，不靠「谁在选」：
+#   lime（青柠/黄绿）：打听 · 查地址 · 民众举报
+#   blue（警蓝）    ：特警空降
+#   --c-ink-hl（金）：别的「点地图」都走这支，留给以后
+AIM = dict(
+    lime='#A5C731',
+    blue='#3B87D6',
+)
+
 INK = dict(
     main='#16110D',
     soft='#4A4038',
@@ -552,6 +565,7 @@ def css_vars():
         flat.update(_flat(v, f'c-{k}-'))
     flat.update(_flat(BOARD, 'c-board-'))
     flat.update(_flat(HOT, 'c-hot-'))
+    flat.update(_flat(AIM, 'c-aim-'))
     flat.update(_flat(INK, 'c-ink-'))
     flat.update(_flat(CAM, 'c-cam-'))   # 摄像头小红灯：--c-cam-led
     flat.update(_flat(NIGHT, 'c-night-'))

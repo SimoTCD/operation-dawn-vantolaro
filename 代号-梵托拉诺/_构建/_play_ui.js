@@ -153,6 +153,15 @@ const CHAR_HOLE = 62;
 // 上帝视角：默认关。每次刷新／重开都回到「当前行动方看得见什么」——
 // 这是玩家真正看到的那张图，而不是裁判偷看的那张。
 let GOD = false;
+
+/* ★ 血债事件选区的**临时视角**（第 17 轮）。
+   民众举报／特警空降都是「官方在街上动手」，这一刻玩家要看的是**警方眼里**的这张图：
+   黑方视角下满地图是幽灵棋子（看不见的人在哪儿本来就不知道），
+   而这两个事件偏偏要「点一个区」—— 在幽灵堆里选，等于让黑方玩家猜。
+   所以这两个事件一开始选地区，就临时借用警方的眼睛；选完／取消／重开立刻还回去。
+   只借**看**：不改回合、不改任何引擎状态。 */
+let EYE = null;                       // 'police' ＝ 临时借用警方视角
+const eyeSide = () => EYE || E.curTurn().side;
 /* 调试：「允许直接跳过回合」（第 15 轮）。开了之后双击 P 就能把当前回合走完，
    什么都不做。和 GOD 一样**不写存档、不进 PREFS** —— 它是临时试玩用的梯子，
    不是这一局的属性。 */
@@ -208,6 +217,10 @@ const PREFS = {
   itemScale: 100,       // 2026-12-10：四档整体上调一档后，「中」就是原本的「大」＝100
   /* 物品操作用「旧弹窗模式」（R18）：只给调试。 */
   itemDlg: false,
+  /* 徽章上要不要同时写出上位状态（第 16 轮 · S1）。
+     默认关：『被震慑』已经回答了『他为什么不能动』，再挂一个抽象的『失能』
+     只是同一件事说两遍。打开之后那颗会淡一档跟在后面，给需要「归类」的人。 */
+  stBoth: false,
   drawer: false,       // ⛔ 已停用（第 4 轮锁死 false）。留着键只为兼容老存档
   orient: 'auto',      // 窄屏的布局方向：auto（横屏两栏／竖屏单栏）/ portrait / landscape
   /* 栏①「态势」在两栏形态下放哪：right（默认，压在行动栏上方）／left（左下角，和日志同高）。
@@ -238,7 +251,7 @@ const PREF_KEY = {
   showOut: 'vt_showout', spot: 'vt_spot', tipMs: 'vt_tipms',
   legend: 'vt_legend', zoomTop: 'vt_zoomtop', zoomPanel: 'vt_zoompanel',
   notitle: 'vt_notitle', keys: 'vt_keys', numKeys: 'vt_numkeys',
-  keyHints: 'vt_keyhints', itemScale: 'vt_itemscale', itemDlg: 'vt_itemdlg',
+  keyHints: 'vt_keyhints', itemScale: 'vt_itemscale', itemDlg: 'vt_itemdlg', stBoth: 'vt_stboth',
   drawer: 'vt_drawer', night: 'vt_night', nightLevel: 'vt_nightlevel', orient: 'vt_orient',
   tokNight: 'vt_toknight', bldgNight: 'vt_bldgnight', zoomRail: 'vt_zoomrail',
   aimIn: 'vt_aimin', aimOut: 'vt_aimout', statSide: 'vt_statside',
@@ -378,12 +391,15 @@ const bsplit = (key) => { const i = key.indexOf(SEP); return [key.slice(0, i), k
    public ＝ 对方也看得见（明置／被监视／被摄像／被携带者的明暗继承）
    ghost  ＝ 只有对方看得见 —— 上帝视角下才画得出来 */
 function visOf(c) {
-  const side = E.curTurn().side;
+  const side = eyeSide();
   /* 自己的人被看不见的敌人扛走了（失踪）→ 地图上不画，但功能栏里还在。 */
   if (c.side === side) return E.missing(c, side) ? 'ghost' : 'own';
   if (E.seenBy(c, side)) return 'public';
   return 'ghost';
 }
+/* 注意：这一支**不**跟临时视角走。它回答的是「我方眼里这个人失踪了吗」，
+   用在名片和状态行上 —— 选地区那几秒里，玩家不该看到自己人的卡片突然改口。
+   地图上的幽灵棋子走的是 `visOf()`，那里才认临时视角。 */
 const missingOf = (c) => E.missing(c, E.curTurn().side);
 
 function focusSet(kind, key) {
@@ -1470,7 +1486,7 @@ function renderTokens() {
 function renderMons() {
   const g = $('#mons');
   if (!g) return;
-  const policeView = E.curTurn().side === 'police' || GOD;
+  const policeView = eyeSide() === 'police' || GOD;
   const feeds = E.camFeeds('police');
   const icon = (ICONS['监控'] || '');
   let html = '';
@@ -1586,6 +1602,21 @@ const STATES = (typeof RULES !== 'undefined' && RULES.states) || [];
 const ST_DEF = {};
 STATES.forEach(s => { ST_DEF[s.id] = s; });
 
+/* 「哪个状态会给予哪个状态」—— 仍然读表：说明里写着「陷入 X 状态」的，
+   就是 X 的源状态。不另立一张关系表，表改了这里跟着变。
+   （「失能」那条的说明也是这么写的：「导致失能状态的源状态结束时，失能状态会同步结束」。）
+   ★ 加新状态时唯一的义务：说明里用「陷入 <某个状态的名称> 状态」这句话。 */
+const ST_GIVES = {};      // 源状态 id → [它给予的状态 id]
+const ST_GIVEN = {};      // 被给予的状态 id → [源状态 id]
+STATES.forEach(s => {
+  STATES.forEach(t => {
+    if (t.id === s.id) return;
+    if (!String(s.note || '').includes(`陷入${t.name}状态`)) return;
+    (ST_GIVES[s.id] = ST_GIVES[s.id] || []).push(t.id);
+    (ST_GIVEN[t.id] = ST_GIVEN[t.id] || []).push(s.id);
+  });
+});
+
 const ST_TEST = {
   revealed: c => !!c.revealed,
   hidden: c => !c.revealed,
@@ -1633,53 +1664,116 @@ function stBadge(id, c) {
   const d = ST_DEF[id];
   return d ? stFill(d.badge || d.name, c, id) : '';
 }
-function stTag(id, c) {
+/* 一颗徽章上写什么：表里的徽章文本 ＋ 倒计时那半个记号（第 16 轮）。
+   为什么把后缀挪到徽章上：父状态被提升成徽章之后，状态行不再重复它 ——
+   后缀得跟着走，否则「昏迷 💫3」就只剩一个光秃秃的「昏迷」，倒计时谁也看不见。 */
+function stLabel(id, c) {
+  return stBadge(id, c) + (ST_SUF[id] ? ' ' + ST_SUF[id](c) : '');
+}
+function stTag(id, c, dim) {
   const d = ST_DEF[id];
   if (!d) return '';
   const cls = d.color === '好' ? 'good' : (d.color === '警告' ? 'warn' : '');
-  return `<button class="tag ${cls}" data-st="${esc(id)}">${esc(stBadge(id, c))}</button>`;
+  return `<button class="tag ${cls}${dim ? ' dim' : ''}" data-st="${esc(id)}" data-cid="${esc(c ? c.id : '')}">${esc(stLabel(id, c))}</button>`;
+}
+
+/* 现在真的成立的「失能源状态」（第 16 轮 S1）。规则直接读表（ST_GIVEN）。
+   失踪的人不列「被 X 携带」—— 那正是他失踪的原因，写出来等于把对方亮出来。 */
+function stSources(c) {
+  return (ST_GIVEN.incapacitated || []).filter(id =>
+    ST_TEST[id] && ST_TEST[id](c) && !(id === 'carried' && missingOf(c)));
 }
 /* 名片与功能栏共用：**徽章**只放上位／身份性的那几颗（明置·暗置·受保护·监视·失踪·失能），
    具体状态（昏迷／濒死／被制伏……）留给下面那行文字 —— 同一件事不写两遍。 */
-function stateTags(c) {
+/* 名字旁的记号（第 18 轮）：哪些状态长在「名字」这一列，全看数据表的「位置」。
+   现在只有明置／暗置。`off` 那半档虚线用在「暗置」上 —— 暗置不是缺省状态，
+   而是「别人看不见你」，虚线正好读成「没亮出来」。 */
+function nameMarks(c) {
   const out = [];
   STATES.forEach(s => {
-    if (s.pos !== '徽章' && s.pos !== '两者') return;
+    if (s.posKind !== 'name') return;
     const t = ST_TEST[s.id];
     if (!t || !t(c)) return;
-    if (s.id === 'carried' && missingOf(c)) return;
+    out.push(`<span class="idmk${s.id === 'hidden' ? ' off' : ''}" data-st="${esc(s.id)}" data-cid="${esc(c.id)}">${esc(stBadge(s.id, c))}</span>`);
+  });
+  return out.join('');
+}
+
+function stateTags(c) {
+  const out = [];
+  const src = stSources(c);
+  STATES.forEach(s => {
+    if (s.posKind !== 'badge' && s.posKind !== 'both') return;
+    const t = ST_TEST[s.id];
+    if (!t || !t(c)) return;
     /* 入狱的人同时也是 `st.dead`（引擎里「永久移出」就是标死，§6.10）。
        不挡这一颗，名片上会并排出现「已入狱 · 已死亡」——
        玩家会读成「他在牢里又死了」。 */
     if (s.id === 'dead' && inPrison(c)) return;
+    /* ★ 父状态优先（第 16 轮 · S1）：失能是个上位词，它永远由某个具体状态给出。
+       徽章上写「被震慑」而不是抽象的「失能」—— 玩家问的是「他为什么不能动」。
+       设置里要求两者都显示时，那颗「失能」淡一档跟在后面。 */
+    if (s.id === 'incapacitated') {
+      if (src.length) {
+        src.forEach(id => out.push(stTag(id, c)));
+        if (PREFS.stBoth) out.push(stTag('incapacitated', c, true));
+        return;
+      }
+      out.push(stTag('incapacitated', c));
+      return;
+    }
     out.push(stTag(s.id, c));
   });
   return out;
 }
-function statusText(c) {
+/* 状态**行**拆成「段」（第 16 轮 · S1 方案 A）：每段都是一个可以点开的状态。
+   文本仍然是 `statusText()` 拼出来的那一句 —— 两者同源，
+   不会出现「卡片上写着被震慑、点开的却是别的东西」。 */
+function stateSegs(c, dropUp) {
   /* 先判「已入狱」，再判死亡。
      引擎里把人送进监狱会把他标成 `st.dead`（永久移出游戏，§6.10），
      所以这两条同时成立 —— 而死亡那条原来排在最前面，
      于是**送进监狱的人一律显示「已死亡」**（2026-12-11 用户实测）。
      对玩家来说这是两件事：一个是被打死了，一个是被关进新城、再也回不来。 */
   if (inPrison(c)) {
-    return stFill((ST_DEF.imprisoned && (ST_DEF.imprisoned.line || ST_DEF.imprisoned.badge)) || '', c, 'imprisoned');
+    return [{ id: 'imprisoned', text: stFill((ST_DEF.imprisoned && (ST_DEF.imprisoned.line || ST_DEF.imprisoned.badge)) || '', c, 'imprisoned') }];
   }
   /* 死亡是「这个人已经不在局里」，不再往下挂一串「被囚禁 · 濒死」。 */
   if (c.st.dead) {
-    return stFill((ST_DEF.dead && (ST_DEF.dead.line || ST_DEF.dead.badge)) || '', c, 'dead');
+    return [{ id: 'dead', text: stFill((ST_DEF.dead && (ST_DEF.dead.line || ST_DEF.dead.badge)) || '', c, 'dead') }];
   }
+  /* dropUp：名片上那一条要跳过「已经上了徽章」的父状态，免得同一句话写两遍。
+     列表、日志里的一句摘要（`statusText`）不跳 —— 那里没有徽章可看。 */
+  const up = dropUp ? stSources(c) : [];
   const out = [];
   STATES.forEach(s => {
-    if (s.pos !== '状态行' && s.pos !== '两者') return;
+    if (s.posKind !== 'line' && s.posKind !== 'both') return;
     const t = ST_TEST[s.id];
     if (!t || !t(c)) return;
     if (s.id === 'carried' && missingOf(c)) return;
-    out.push(stFill(s.line || s.badge || s.name, c, s.id)
-      + (ST_SUF[s.id] ? ' ' + ST_SUF[s.id](c) : ''));
+    if (up.includes(s.id)) return;
+    out.push({
+      id: s.id,
+      text: stFill(s.line || s.badge || s.name, c, s.id)
+        + (ST_SUF[s.id] ? ' ' + ST_SUF[s.id](c) : ''),
+    });
   });
-  if (!out.length) out.push(L('st.normal'));
-  return out.join(' · ');
+  return out;
+}
+function statusText(c) {
+  const segs = stateSegs(c, false);
+  return segs.length ? segs.map(x => x.text).join(' · ') : L('st.normal');
+}
+/* 名片上的那一行：每一段包成一个「看着像文字」的可点链接（点线在下划线上）。
+   返回 '' 的意思是「这一行不用画」—— 两种情况：什么状态都没有（交给 `st.normal`），
+   或者全部都被提升到徽章上了（那就没必要再写一遍）。 */
+function stateLineHTML(c) {
+  const segs = stateSegs(c, true);
+  if (segs.length) {
+    return segs.map(x =>
+      `<span class="stlnk" data-st="${esc(x.id)}" data-cid="${esc(c.id)}">${esc(x.text)}</span>`).join(' · ');
+  }
+  return stSources(c).length ? '' : esc(L('st.normal'));
 }
 
 /* ── 徽章 / 物品点开（N3）────────────────────────────────────────
@@ -1691,20 +1785,80 @@ function statusText(c) {
    以前把整段文案塞进 data-note 属性，换行与引号都得靠转义，现在不需要了。 */
 function bindTags(root) {
   (root || document).querySelectorAll('[data-st]').forEach(b => {
-    const d = ST_DEF[b.dataset.st];
-    if (!d) return;
+    if (!ST_DEF[b.dataset.st]) return;
     b.onclick = (ev) => {
       ev.stopPropagation();
-      const row = (text, lab) => text
-        ? `<div class="kv"><span class="k">${L(lab)}</span><span class="v">${rich(text)}</span></div>` : '';
-      const body = `<div style="line-height:1.85">
-          <div class="kv"><span class="k">${L('st.dlg.effect')}</span><span class="v">${rich(d.note)}</span></div>
-          ${row(d.end, 'st.dlg.end')}
-        </div>`;
-      dlg(esc(d.name || ''), body,
-        [{ label: '知道了', cls: 'primary', fn: closeDlg }]);
+      stDialog(E.byId(b.dataset.cid), b.dataset.st);
     };
   });
+}
+
+/* ── 教父能力（第 18 轮 · R166）────────────────────────────────
+   数据表：「每局限 1 次：被明置时，可以立即暗置自己，随后可以立即移动一步。」
+   引擎在 `reveal()` 里挂 `st.gfAsk`，这里负责**问一句**。
+   为什么要问：被明置通常是别人的动作造成的（举报、搜查、报道、攻击），
+   黑方玩家那一刻可能正在看别处 —— 不问，他就不知道自己还有一次翻盘的机会。
+   答完再问是错的：能力写的是「被明置**时**」。 */
+let GF_ASKED = '';        // 已经为谁弹过这一问（关掉窗之后还会再 renderAll）
+function maybeGodfather() {
+  const c = S().chars.find(x => x.st && x.st.gfAsk && E.alive(x));
+  if (!c) { GF_ASKED = ''; return; }
+  if (GF_ASKED === c.id) return;
+  /* 手头还有一个窗（选武器／选地区／经手物品）就先等 —— 两张窗叠着，
+     「确定」到底确认哪一张会变成猜谜。那些窗一关就会再 renderAll 一次。 */
+  if (!$('#mask').hidden || AIM || PICK) return;
+  GF_ASKED = c.id;
+  dlg(L('gf.ask.title'),
+    `<div style="line-height:1.85">
+      <div class="kv"><span class="k">${L('gf.ask.who')}</span><span class="v">${esc(c.name)}${nameMarks(c)}</span></div>
+      <div>${L('gf.ask.body')}</div>
+    </div>`,
+    [{ label: L('gf.ask.use'), cls: 'primary', fn: () => { closeDlg(); gfDoUse(c.id); } },
+     { label: L('gf.ask.no'), cls: 'ghost', fn: () => { closeDlg(); E.gfDecline(c.id); renderAll(); } }]);
+}
+
+/* 发动之后紧接着就是「可以立刻走一步」—— 不走也允许，所以给的是取消键，
+   而不是替他挑一个区。那一步也只到邻区（能力写的是「移动一步」）。 */
+function gfDoUse(id) {
+  const r = E.gfUse(id);
+  if (!r || r.ok === false) return toast((r && r.why) || L('gf.ask.fail'));
+  renderAll();
+  const c = E.byId(id);
+  if (!c || !c.st.gfStep) return;
+  askDistrictTarget(E.DIST[c.dist].adj.slice(), L('gf.move.title'), (k) => {
+    const rr = E.gfStep(id, k);
+    if (!rr || rr.ok === false) return toast((rr && rr.why) || L('gf.move.fail'));
+    renderAll();
+  }, false, 'lime');
+  if (AIM) AIM.dcancel = () => E.gfStepCancel(id);
+}
+
+/* 状态详情（第 16 轮 · S1 方案 C）。
+   两个方向都能走：点「失能」看得见「现在是谁让他失能」，点「被震慑」看得见
+   「它带来了什么」。父状态自己的效果永远在最上面 —— 玩家问「为什么」的时候
+   答案在第二层，但第一层必须先说清这个状态本身是什么。
+   下面那一栏比正文小一号（`.stsub`），是「它带来的」而不是主文。
+   触屏友好：可点的都是行，没有任何「悬停才出现」的东西。 */
+function stDialog(c, id) {
+  const d = ST_DEF[id];
+  if (!d) return;
+  const row = (text, lab) => (text
+    ? `<div class="kv"><span class="k">${L(lab)}</span><span class="v">${rich(text)}</span></div>` : '');
+  const jump = (sid) => `<button class="stjump" data-st="${esc(sid)}" data-cid="${esc(c ? c.id : '')}">${esc(stLabel(sid, c))}</button>`;
+  const box = (title, ids) => (ids.length ? `<div class="stsub">
+      <div class="sth">${esc(title)}</div>
+      ${ids.map(x => `<div class="str">${jump(x)}<span class="stn">${rich((ST_DEF[x] || {}).note || '')}</span></div>`).join('')}
+    </div>` : '');
+  /* 「来源」只列**此刻真的成立**的那几颗 —— 列一整套理论上的可能，
+     等于让人把「他现在为什么这样」再推一遍。 */
+  const srcs = c ? (ST_GIVEN[id] || []).filter(x => ST_TEST[x] && ST_TEST[x](c)) : [];
+  const body = `<div style="line-height:1.85">
+      ${row(d.note, 'st.dlg.effect')}${row(d.end, 'st.dlg.end')}
+    </div>`
+    + box(L('st.dlg.from'), srcs) + box(L('st.dlg.gives'), ST_GIVES[id] || []);
+  dlg(esc(d.name || ''), body,
+    [{ label: '知道了', cls: 'primary', fn: closeDlg }]);
+  bindTags($('#dlg'));        // 弹窗里那几颗也能点：一路往下问到底
 }
 
 /* 一件东西对应哪个动作 —— 看数据表的「用法」和「动作标签」，不另立一张表。
@@ -1775,6 +1929,9 @@ function charCard(c, withBtns) {
   /* 徽章只放上位／身份性的那几颗；具体状态在下面那行「状态」文字里。
      两处都读数据表「状态」页的「位置」列，不在这里挑。 */
   const tags = stateTags(c);
+  /* 状态行：每段可点（第 16 轮 S1）。父状态被提升到徽章之后，这一行可能是空的 ——
+     空就**不画这一行**，不要留一个只有「状态」两个字的空档。 */
+  const stLine = stateLineHTML(c);
 
   const equip = c.equip.length ? c.equip.map(e =>
     `<div class="itm"><span class="nm">${esc(e.name)}</span><span class="du">耐久 ${e.dur}</span></div>`).join('')
@@ -1795,15 +1952,16 @@ function charCard(c, withBtns) {
     <div class="chd">
       <div class="chip ${c.side}${c.revealed ? ' rev' : ''}"><span>${esc(E.SHORT[c.name] || c.name[0])}</span></div>
       <div style="min-width:0">
-        <div class="cname">${esc(c.name)}${nmSup(c)}</div>
+        <div class="cname">${esc(c.name)}${nmSup(c)}${nameMarks(c)}</div>
         <div class="cmeta">${esc(c.tier)} · ${esc(c.camp)} · 在&#160;${PIN}${esc(c.dist)}</div>
       </div>
     </div>
     <div class="hprow">${pips}<span class="hppt">${c.hp}${armor ? ` (+${armor})` : ''}/${c.maxHp}${lostMax ? `（上限 −${lostMax}）` : ''}</span></div>
     <div class="tags">${tags.join('')}</div>
-    <div class="kv"><span class="k">状态</span><span class="v">${esc(statusText(c))}</span></div>
+    ${stLine ? `<div class="kv"><span class="k">状态</span><span class="v">${stLine}</span></div>` : ''}
     ${onMe.length ? `<div class="kv"><span class="k">携带</span><span class="v">${onMe.map(x => esc(x.name) + nmSup(x)).join('、')}　·　${L('drop.free')}</span></div>` : ''}
-    <div class="kv"><span class="k">特性</span><span class="v">${md(c.role || '无')}</span></div>
+    <div class="kv"><span class="k">特性</span><span class="v">${md(c.role || '无')}${
+      c.st.gfUsed ? `<span class="stlnk" style="margin-left:6px;cursor:default;text-decoration:none;color:var(--c-ui-textFaint)">${L('gf.used')}</span>` : ''}</span></div>
     <div class="sec"><div class="sech">装备位</div>${equip}</div>
     <div class="sec"><div class="sech">持有 · ${E.heldCount(c)}/${E.C.itemsHeldMax}</div>${held}</div>
     ${withBtns ? (mine ? `${putDownBtn(c)}<div class="bigrow">
@@ -2053,7 +2211,7 @@ function districtCard(k) {
      唯一还分视角的是「画面通不通」——那取决于三处官方建筑里有没有能动的警方，
      对黑方来说等于「这个区现在有没有人盯着我」。
      终端也提，但它只是位置：天网在它自己那栋楼，普通摄像都在警察局。 */
-  const policeView = E.curTurn().side === 'police' || GOD;
+  const policeView = eyeSide() === 'police' || GOD;
   const cam = E.camAt(k);
   const feeds = E.monitorLive(k, 'police');   // 本区画面能否访问（v1.5.5）
   const camTxt = !cam ? '没有摄像头'
@@ -2199,7 +2357,7 @@ function monitorCard(k) {
   const cam = E.camAt(k);
   if (!cam) return districtCard(k);
   const sky = cam.kind === 'sky';
-  const policeView = E.curTurn().side === 'police' || GOD;
+  const policeView = eyeSide() === 'police' || GOD;
   const feeds = E.monitorLive(k, 'police');   // 本区画面能否访问（v1.5.5 按位置判）
   const term = sky
     ? `${esc(cam.where)}（就在那栋楼里）`
@@ -2377,7 +2535,7 @@ function renderDetail() {
         style="--hp-tint:var(${c.side === 'police' ? '--c-ui-hpTintPolice'
           : c.side === 'mafia' ? '--c-ui-hpTintMafia' : '--c-ui-hpTintNeutral'});
                --hp-pct:${Math.round((c.hp / Math.max(1, c.maxHp0)) * 100)}%">
-        <div class="t">${esc(c.name)}${nmSup(c)}<span style="font-size:10px;color:var(--c-ui-textFaint);margin-left:5px">&#160;${PIN}${esc(c.dist)}</span></div>
+        <div class="t">${esc(c.name)}${nmSup(c)}${nameMarks(c)}<span style="font-size:10px;color:var(--c-ui-textFaint);margin-left:5px">&#160;${PIN}${esc(c.dist)}</span></div>
         <div class="s">${hpWithArmor(c)} 生命 · ${esc(statusText(c))}</div>
       </button>`).join('')}</div>`;
   box.querySelectorAll('.pick button').forEach(b => {
@@ -2399,7 +2557,7 @@ function compactCard(c) {
   return `<div class="chd" style="margin-bottom:7px">
       <div class="chip ${c.side}${c.revealed ? ' rev' : ''}" style="width:34px;height:34px;font-size:15px"><span>${esc(E.SHORT[c.name] || c.name[0])}</span></div>
       <div style="min-width:0;flex:1">
-        <div class="cname" style="font-size:14px">${esc(c.name)}${nmSup(c)}</div>
+        <div class="cname" style="font-size:14px">${esc(c.name)}${nmSup(c)}${nameMarks(c)}</div>
         <div class="cmeta">${esc(c.tier)} · &#160;${PIN}${esc(c.dist)}</div>
       </div>
       <div style="font-family:var(--f-digit);font-size:13px;color:${c.hp === 0 ? 'var(--c-ui-danger)' : 'var(--c-ui-textDim)'};flex:none">${hpWithArmor(c)}</div>
@@ -2921,6 +3079,11 @@ function dropTransient() {
   if (had && !(AIM || PICK)) renderAll();
 }
 
+/* 引擎递过来的「结果提示」用到的键（第 18 轮）。写成一张明表有两个用处：
+   ① 死键体检扫得到它们（`L(r.toast[0])` 是动态键，扫不出来）；
+   ② 以后引擎想说一句新的结果，先在这里登记 —— 忘登记就不会出声。 */
+const SAY_KEYS = ['inq.say', 'lookup.say.hit', 'lookup.say.none'];
+
 function run(fn) {
   /* 兜底：任何真正落到引擎上的动作，都不该还挂着「移动中」的绿区，
      也不该还有一格动作亮着「拿在手上」。 */
@@ -2940,6 +3103,10 @@ function run(fn) {
     return false;
   }
   renderAll();
+  /* 引擎偶尔要「说一句结果」（第 18 轮）：打听／查地址只产信息、不改场面，
+     那句话在日志栏里一闪就没人看了 —— 玩家真正会读的是这一条。
+     引擎只递 `[文案键, 变量]`，句子在 文案/界面.md 里。 */
+  if (r && r.toast && SAY_KEYS.includes(r.toast[0])) toast(L(r.toast[0], r.toast[1] || {}));
   return true;
 }
 
@@ -3223,11 +3390,14 @@ function askBuildingTarget(pairs, label, hint, cb) {
 /* sticky：血债阈值事件那种「必须选」的地区点名。
    它们没有「以后再说」——跳过就等于这次事件凭空没发生（举报不作数、特警不落地），
    所以取消按钮藏掉、Esc 也挡回来。 */
-function askDistrictTarget(list, label, cb, sticky) {
+/* tone：这颗高亮用什么颜色（'' ／ 'lime' ／ 'blue'）。
+   eye ：要不要临时借用警方视角（只有血债事件借 —— 见 EYE 的注释）。 */
+function askDistrictTarget(list, label, cb, sticky, tone, eye) {
   const ks = (list || []).filter(Boolean);
   if (!ks.length) return abortAct(L('aim.empty.dist'));
   holdKeep();
-  AIM = { dpool: new Set(ks), label, dcb: cb, sticky: !!sticky };
+  AIM = { dpool: new Set(ks), label, dcb: cb, sticky: !!sticky, tone: tone || '' };
+  EYE = eye ? 'police' : null;
   renderAll();
 }
 
@@ -3235,7 +3405,10 @@ function aimCancel() {
   if (!AIM) return;
   /* 必须选的那种（民众举报／特警空降）不给退：退了这次事件就丢了。 */
   if (AIM.sticky) return note(L('aim.must'), L('aim.must.sub'));
+  const dc = AIM.dcancel;      // 「取消」在这条路上不只是关横幅，还要收掉它的旗子
   AIM = null;
+  EYE = null;                  // 临时借的警方视角，跟着这次选择一起还
+  if (dc) dc();
   holdClear();                 // 目标不选了 ＝ 这条动作放下了
   renderAll();
 }
@@ -3243,12 +3416,13 @@ function aimCancel() {
 /* 把「等目标」这一层彻底收掉：状态 ＋ 顶部横幅 ＋ 地图上的高亮。
    重开一局／读档／开局这几条路**不经过 renderAll**，所以必须有一个能单独调的出口
    —— 只写 `AIM = null` 的话，横幅和高亮都会留在屏幕上（第 15 轮实测第 2 条）。 */
-function clearAim() { AIM = null; renderAim(); }
+function clearAim() { AIM = null; EYE = null; renderAim(); }
 
 /* 「这一步做不下去了」的统一出口（第 15 轮）：
    没有合法目标时，以前只弹一句话，动作按钮还亮着绿、横幅还挂着，
    玩家会以为「还要再点一次」。现在**直接把这次动作作废**。 */
 function abortAct(msg) {
+  EYE = null;
   holdClear();
   renderAll();
   toast(msg);
@@ -3276,7 +3450,7 @@ function aimPickDistrict(k) {
   if (!AIM || !AIM.dpool) return;
   if (!AIM.dpool.has(k)) return note(L('aim.bad.dist'), L('aim.bad.dist.sub'));
   const cb = AIM.dcb;
-  clearAim();
+  clearAim();                  // 里面顺手把临时视角还回去
   holdClear();
   cb(k);
 }
@@ -3288,7 +3462,8 @@ function renderAim() {
      真因在这一行 —— 收掉 AIM 之后 renderAim 会**提前 return**，
      于是 `#map .cell.aim` 这些类谁也没摘。高亮是画在 SVG 格子上的，
      不跟着状态走，就永远留着。所以先把类摘干净，再判断要不要画。 */
-  document.querySelectorAll('#map .cell.aim').forEach(el => el.classList.remove('aim'));
+  document.querySelectorAll('#map .cell.aim').forEach(el =>
+    el.classList.remove('aim', 'v-lime', 'v-blue'));
   if (!AIM) { bar.hidden = true; bar.innerHTML = ''; return; }
   bar.hidden = false;
   const what = AIM.dpool
@@ -3305,7 +3480,11 @@ function renderAim() {
      （旧的类在上面统一摘过了，这里只负责挂新的）。 */
   if (AIM.dpool) AIM.dpool.forEach(k => {
     const el = document.querySelector(`#map .cell[data-d="${k}"]`);
-    if (el) el.classList.add('aim');
+    if (!el) return;
+    el.classList.add('aim');
+    /* 三种用途三种颜色（第 17 轮）：青柠＝情报／举报，警蓝＝特警空降。
+       没有 tone 的（理论上不该有）退回金色那支。 */
+    if (AIM.tone) el.classList.add('v-' + AIM.tone);
   });
 }
 
@@ -3314,7 +3493,7 @@ function renderAim() {
    两种束具都有的情况真实存在：特警（手铐）捡到一根绳子，或绑匪抢了一副铐。 */
 function clickBind(c, ck) {
   const tools = ck.tools || [];
-  if (!tools.length) return toast('需要一件束具（手铐或绳索）');
+  if (!tools.length) return abortAct('需要一件束具（手铐或绳索）');
   askTarget(ck.pool, actLabel('subdue') + ' · 选目标', (tid) => {
     if (tools.length === 1) return run(() => E.perform('subdue', { target: tid, tool: tools[0] }));
     pick('用哪一件束具', tools.map(t => ({
@@ -3383,9 +3562,13 @@ function chooseMonitor(c) {
     { label: '安装', cls: 'primary', fn: () => { closeDlg(); run(() => E.perform('setmonitor', {})); } }]);
 }
 
+/* 打听／查地址（第 17 轮）：改成和「民众举报／特警空降」同一套**地图直选**。
+   区名列表要玩家在脑子里把名字翻成地图上的位置，而地图就在旁边 ——
+   「点哪个区」本来就该在地图上回答。高亮用青柠（黄绿）：和「移动」那块青绿分开，
+   移动是**填满的一片**，这两个是**描边在呼吸**，颜色再分开就不会认错。 */
 function chooseDistrict(c, name) {
-  pick(`${actLabel(name)} · 选择一个地区`, E.ORDER.map(k => ({ t: k, s: `${E.capFull(k)} 格`, val: k })),
-    (it) => run(() => E.perform(name, { district: it.val })));
+  askDistrictTarget(E.ORDER.slice(), actLabel(name) + ' · ' + L('aim.pick.dist'),
+    (k) => run(() => E.perform(name, { district: k })), false, 'lime');
 }
 
 function chooseBomb(c, pool) {
@@ -3409,7 +3592,7 @@ function chooseEquip(c) {
   c.equip.forEach(e => items.push({
     t: '卸下：' + e.name, s: `耐久 ${e.dur} · 收进手上（${E.heldCount(c)}/${E.C.itemsHeldMax}）`, val: { mode: 'unequip', item: e.name },
   }));
-  if (!items.length) return toast('没有可装备／卸下的物品');
+  if (!items.length) return abortAct(L('equip.none'));
   pick(actLabel('equip'), items, (it) => run(() => E.perform('equip', Object.assign({ target: c.id }, it.val))));
 }
 
@@ -3427,7 +3610,7 @@ function chooseBuy(c) {
       val: { stack: 'black', item: n },
     }));
   }
-  if (!st.length) return toast('两个供应堆都空了');
+  if (!st.length) return abortAct(L('buy.none'));
   pick(actLabel('buy') + ' · 获取一件', st.map(x => ({
     t: x.t,
     s: x.s + (E.def(x.t) && E.def(x.t)['效果'].includes('消耗') ? ' · 一次性（不占持物上限）' : ' · 占 1 件持物上限'),
@@ -3445,7 +3628,7 @@ function chooseRescue(c, ck) {
       t: '劫囚：' + nmTxt(v), s: `在 ${j.dist}${guards.length ? ` · 有 ${guards.length} 名守卫（你会被制伏并囚禁）` : ' · 无守卫（全部救出）'}`, val: { type: 'jail', id: j.id },
     });
   });
-  if (!items.length) return toast('这里没有可救的人');
+  if (!items.length) return abortAct(L('rescue.none'));
   pick(actLabel('rescue'), items, () => run(() => E.perform('rescue', {})));
 }
 
@@ -4322,7 +4505,7 @@ function showPending() {
     askDistrictTarget(E.ORDER.slice(), L('report.title'), (k) => {
       E.reportAt(k);
       renderAll();
-    }, true);
+    }, true, 'lime', true);
     return;
   }
   /* 血债 5／7 的特警空降：规则书说「空降在指定区」，以前代码写死车站。 */
@@ -4332,7 +4515,7 @@ function showPending() {
     askDistrictTarget(E.ORDER.slice(), L(p.tier ? 'spawn.title2' : 'spawn.title'), (k) => {
       E.spawnSWAT(k, p.tier || 0);
       renderAll();
-    }, true);
+    }, true, 'blue', true);
     return;
   }
   /* 盟友自己下车（§9.4）。只在**回合开始时**问一次 —— 规则给的是那个时点。
@@ -4496,6 +4679,10 @@ function renderAll() {
     PENDING_OPEN = true;
     try { showPending(); } catch (e) { uiCrash(e); } finally { PENDING_OPEN = false; }
   }
+  /* 教父能力（第 18 轮）：排在阈值事件**之后**。两者同时发生（民众举报把教父
+     亮出来）时，先让选区那个窗出来；玩家选完地，renderAll 会再跑一遍，
+     能力这一问自然接上 —— 顺序反过来会让两个「必须选」的窗抢同一刻。 */
+  if (!PENDING_OPEN) { try { maybeGodfather(); } catch (e) { uiCrash(e); } }
 }
 
 /* 撤销／重做之后，界面上的「临时状态」一律作废（注释不写分节横线：
@@ -4511,6 +4698,7 @@ function renderAll() {
 function clearUIOnTimeTravel() {
   PICK = null;
   AIM = null;
+  EYE = null;
   MOVE = null;
   HOLD = null;
   if (!FO.kind) return;
@@ -4524,7 +4712,14 @@ function clearUIOnTimeTravel() {
 
 function renderAllIn() {
   // 移动模式只在「有人正被激活且还有步数」时有效，条件没了就自己退出
-  if (MOVE && (!S().act || S().act.moves <= 0)) MOVE = null;
+  /* 第 16 轮：透支开着时步数扣成负数，模式**不该**跟着退出 ——
+     以前这里只看 `moves <= 0`，于是走一步（1 → 0）绿区就没了，
+     玩家会以为「透支只能走一步」。 */
+  if (MOVE && (!S().act || (S().act.moves <= 0 && !E.isOverdraft()))) MOVE = null;
+  /* 临时视角只在「正在等一个地区」的那一刻成立（第 17 轮）。
+     任何一次「没有 AIM 的重绘」都把它还回去 —— 重开、读档、撤销、时间倒流
+     都会落到这里，所以不需要在每条路上各写一遍。 */
+  if (!AIM && EYE) EYE = null;
   /* 经手物品也一样：激活结束／撤销／换人，这次选择就不成立了。
      不主动清的话会留下一个指向旧棋子的抽屉，点它只会报「没有可拾取的物品」。 */
   if (PICK && (!S().act || S().act.bonus || S().act.id !== PICK.actor.id)) PICK = null;
@@ -4822,6 +5017,15 @@ function keyCancel() {
   hideTip();
   paintHold();
 }
+
+/* 「这个键现在还能触发另一件事吗？」（第 16 轮）
+   只有这种时候才值得用 250ms 拦一下：玩家按的第二下可能本来想做那件别的事。
+   判据不另写一份键位表 —— 直接问界面上那排动作按钮，它们是唯一的真相。 */
+function keyAlsoOtherAct(k) {
+  if (!CFM.act) return false;              // 结束激活这类「不属于任何动作」的确认：不拦
+  const names = [...document.querySelectorAll('#detail [data-act]')].map(b => b.dataset.act);
+  return names.some(n => n !== CFM.act && (KEYMAP[n] || { k: [] }).k.includes(k));
+}
 /* keys：这次确认认**哪几个键**（第 12 轮）。不给就只认 kLab 那一个。
    为什么要它：「结束激活」现在是「空格 或 Enter」，而且用户要求
    **第一次按哪个、第二次按另一个，都算数** —— 只存一个键名做不到这件事。
@@ -4859,7 +5063,10 @@ const atkPoolOf = (c) => S().chars.filter(t => t.dist === c.dist && t.side !== c
 
 function strikePaths(c, id) {
   const s = S(), out = [];
-  if (!s.act.action) {
+  /* 第 16 轮：透支开着时「动作」这一条也还在 ——
+     原来只判 `!s.act.action`，于是透支下按 A 会被判成「没有可走的路」，
+     报的却是「本区没有可见的敌人」（鼠标点同一颗按钮却是好的）。 */
+  if (!s.act.action || E.isOverdraft()) {
     const ck = E.check(c, id);
     if (ck.ok && (id !== 'attack' || atkPoolOf(c).length)) out.push({ via: 'action' });
   }
@@ -5119,12 +5326,13 @@ function keyPress(e) {
     const same = (CFM.keys && CFM.keys.length ? CFM.keys : [CFM.key])
       .includes(String(k).toLowerCase());
     const fresh = Date.now() <= CFM.t + 80;
-    /* ★ S2 第②道闸：两次按键间隔 < 250ms 不算确认（掐掉「双击式连按」）。
-       注意 `fresh` 管的是「提示还在不在」，这一句管的是「手有多快」——
-       两件事，别合并。 */
-    const gapOk = Date.now() - (CFM.at || 0) >= CFM_GAP;
-    /* 太快（<250ms）：**不确认，也不取消** —— 让他再按一下。
-       原来的做法是直接作废，于是「手快按两下」看起来像「按了没反应」。 */
+    /* ★ S2 第②道闸（第 15 轮，第 16 轮收窄过）：250ms 只拦「**异操作同键**」——
+       也就是这个键现在还能触发**另一件**事的时候。同一件事连按两次，
+       玩家是在确认，不是在误触：一秒内按两下是这个动作最自然的节奏。
+       以前不分青红皂白吞掉，表现就是「按了没反应」，反而像 bug（第 16 轮 R179）。 */
+    const twin = keyAlsoOtherAct(k);
+    const gapOk = !twin || Date.now() - (CFM.at || 0) >= CFM_GAP;
+    /* 太快又是异操作同键：**不确认，也不取消** —— 让他再按一下。 */
     if (same && fresh && !gapOk) return true;
     keyCancel();
     if (same && fresh) return true, void f();
@@ -5207,7 +5415,28 @@ function keyPress(e) {
   return false;
 }
 
-document.addEventListener('keydown', (e) => { if (keyPress(e)) e.stopPropagation(); }, true);
+/* 吃掉的键一律 `preventDefault`（第 16 轮）。
+   以前只 `stopPropagation`，于是「空格＝结束激活」那一套在**焦点还在某个按钮上**时
+   会连带触发那颗按钮的默认行为 —— 玩家按两下空格想确认结束激活，
+   结果同时把「撤销」按了（焦点是上一次点击留下的）。`stopPropagation` 拦不住默认行为，
+   只有 `preventDefault` 能。 */
+document.addEventListener('keydown', (e) => {
+  if (!keyPress(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
+/* 再堵一条：鼠标点按钮不留焦点（第 16 轮）。
+   上面那行只保证「我们接手的键」不会被按钮抢走；但玩家也可能按到我们**不**接手的键，
+   或者浏览器在别的路径上把 click 派给焦点元素。
+   `mousedown` 里取消默认，按钮就不会抢走焦点（仍可 Tab 过去用键盘操作）。
+   只对 button 生效 —— 设置页的复选框、输入框照旧。 */
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const t = e.target;
+  if (!t || !t.closest) return;
+  if (t.closest('button')) e.preventDefault();
+}, true);
 
 function boot() {
   applyText();          /* 先把静态文字换成文案表里的 */
@@ -5470,6 +5699,7 @@ function boot() {
       /* 四档整体上调一档（第 7 轮）：50/75/100/125 → 75/100/125/150。
          旧档里的 50 已经不存在了，按「最小的那档」抬到 75 —— 不这么做的话，
          升级后物品清单会突然回到默认大小，玩家会以为设置被重置了。 */
+      PREFS.stBoth = localStorage.getItem(PREF_KEY.stBoth) === '1';
       const is = parseInt(localStorage.getItem(PREF_KEY.itemScale), 10);
       if (is >= 75 && is <= 150) PREFS.itemScale = is;
       else if (is === 50) PREFS.itemScale = 75;
@@ -5906,6 +6136,11 @@ function boot() {
         <label class="set-sw"><input type="checkbox" id="set-showout" ${PREFS.showOut ? 'checked' : ''}>${L('set.showOut')}</label>
       </div>
       <div class="set-note">${L('set.hide.note')}</div>
+      <div class="set-row">
+        <span class="set-k">${L('set.stbadge')}</span>
+        <label class="set-sw"><input type="checkbox" id="set-stboth" ${PREFS.stBoth ? 'checked' : ''}>${L('set.stboth')}</label>
+      </div>
+      <div class="set-note">${L('set.stboth.note')}</div>
     </div>`;
 
   const paneMark = () => `
@@ -6249,6 +6484,8 @@ function boot() {
       renderAll();
     });
 
+    /* 徽章上要不要再加一颗「失能」（第 16 轮 S1）。改的是**文字**，所以要重画名片。 */
+    sw('#set-stboth', (on) => { PREFS.stBoth = on; savePref('stBoth'); renderAll(); });
     sw('#set-hpbar', (on) => { PREFS.hpbar = on; applyShow(); renderAll(); });
     sw('#set-hpnum', (on) => { PREFS.hpnum = on; applyShow(); renderAll(); });
     sw('#set-spot', (on) => { PREFS.spot = on; savePref('spot'); renderAll(); });

@@ -673,6 +673,72 @@ function reveal(c, why) {
   if (c.revealed) return;
   c.revealed = true; c.dark = false;
   if (why) log('sys', `${NM(c)} 明置（${why}）`);
+  /* 教父能力（第 18 轮 · R166）：**被明置的那一刻**挂一面旗子，界面据此问一句
+     「用不用」。旗子挂在人身上（`st`），不挂在全局 —— 存档读到一半也不会丢，
+     撤销／读档之后它自己就对上了。数据表写的是「每局限 1 次」，
+     所以用过之后 `gfUsed` 一立，后面再怎么明置也不会再问。 */
+  if (c.roleId === 'godfather' && !c.st.gfUsed && alive(c)) {
+    if (!c.st.gfAsk) log('rule', `教父被明置 —— <b>可以</b>发动一次能力（每局限 1 次）`);
+    c.st.gfAsk = true;
+  }
+}
+
+/* ── 教父能力（第 18 轮）──────────────────────────────────────
+   数据表「角色」页：每局限 1 次：被明置时，可以立即暗置自己，随后可以立即移动一步。
+   做成三个小动作，而不是一个大函数：
+     · gfUse      发动：暗置、记「本局已用」、给一格「可以马上走一步」的旗子
+     · gfDecline  不发动：把那面待决定的旗子放掉（日志照实说「仍为明置」）
+     · gfStep     走那一步（只走一格、只到邻区），走完旗子收掉
+   为什么不把「走一步」并进 gfUse：能力原话是「**可以**立即移动一步」——
+   不走是允许的，所以那一步得是玩家自己点的，不能替他决定。 */
+function gfChar() {
+  return S.chars.find(x => x.st && (x.st.gfAsk || x.st.gfStep)) || null;
+}
+function gfUse(id) {
+  const c = id ? byId(id) : S.chars.find(x => x.st.gfAsk);
+  if (!c) return bad('现在没有待决定的教父能力');
+  if (c.roleId !== 'godfather') return bad('只有教父有这个能力');
+  if (c.st.gfUsed) return bad('教父能力本局已经用过了');
+  if (!c.revealed) return bad('只有被明置时才能发动');
+  /* 「立即」两个字是要紧的：那一刻答了「算了」，这次明置的机会就过去了。
+     不这么写，玩家可以在明置状态下拖到下一回合再点 —— 那就不是「被明置时」，
+     而是「只要亮着随时能用」。下一次被明置（潜藏之后又露）会重新问。 */
+  if (!c.st.gfAsk) return bad('现在没有待决定的教父能力');
+  snapshot();
+  c.st.gfAsk = false;
+  c.st.gfUsed = true;
+  hide(c);
+  log('rule', `教父发动能力：<b>暗置</b>自己（本局已用），随后可以立即移动一步`);
+  c.st.gfStep = true;
+  return { ok: true };
+}
+function gfDecline(id) {
+  const c = id ? byId(id) : S.chars.find(x => x.st.gfAsk);
+  if (!c || !c.st.gfAsk) return { ok: true };
+  snapshot();                 // 手滑点了「算了」也能撤销回来
+  c.st.gfAsk = false;
+  log('sys', `教父没有发动能力（仍为明置）`);
+  return { ok: true };
+}
+function gfStepCancel(id) {
+  const c = id ? byId(id) : S.chars.find(x => x.st.gfStep);
+  if (!c || !c.st.gfStep) return { ok: true };
+  log('sys', `教父不再移动（那一步放弃）`);
+  c.st.gfStep = false;
+  return { ok: true };
+}
+function gfStep(id, to) {
+  const c = byId(id);
+  if (!c || !c.st.gfStep) return bad('现在不能移动这一步');
+  if (c.st.carriedBy) return bad('被携带的人不能自己移动');
+  if (!DIST[c.dist].adj.includes(to)) return bad('只能移动到相邻地区');
+  snapshot();
+  const from = c.dist;
+  c.dist = to;
+  c.st.gfStep = false;
+  log('sys', `教父（能力）移动 ${from} → ${to}`);
+  breakWatchOnEnter(c);
+  return { ok: true };
 }
 function hide(c) {
   c.revealed = false; c.dark = true;
@@ -1242,20 +1308,24 @@ function move(cid, to) {
   /* 市长踏进市政厅的那一刻，盯着他的人立刻跟丢（§12.2 · 高级保密）。
      监视是「锁定」不是「看见」，所以断了就是断了 —— 他再出门也不会自动接回来。
      被扛进去也算：位置是结果，不是动作。 */
-  [c].concat(carried).forEach(x => {
-    if (!sealedFromWatch(x)) return;
-    S.chars.forEach(w => {
-      if (w.watch !== x.id) return;
-      w.watch = null;
-      log('sys', `${NM(w)} 跟丢了目标（${NM(x)} 进入市政厅，高级保密）`);
-    });
-  });
+  [c].concat(carried).forEach(x => breakWatchOnEnter(x));
   /* v1.5.8：**没有「进入即明置」了。**
      数据表也把「进入即明置」那一列删掉了 —— 现在没有任何地区会因为「走进去」而
      把人亮出来。看住一片区的职责全部交给天网／摄像头（它们给的是「监视」，
      不是「明置」：警方看得到，但名字不会公开挂在桌上）。
      删掉的不只是规则，还有「假证件」的功能来源 —— 见 台账 D4。 */
   return true;
+}
+/* 踏进市政厅的那一刻，盯着他的人立刻跟丢（§12.2 · 高级保密）。
+   监视是「锁定」不是「看见」，所以断了就是断了 —— 他再出门也不会自动接回来。
+   单独抽出来是因为**教父能力那一步**也要走同一条规矩（第 18 轮）。 */
+function breakWatchOnEnter(x) {
+  if (!sealedFromWatch(x)) return;
+  S.chars.forEach(w => {
+    if (w.watch !== x.id) return;
+    w.watch = null;
+    log('sys', `${NM(w)} 跟丢了目标（${NM(x)} 进入市政厅，高级保密）`);
+  });
 }
 const SPECIAL_BLD = ['市政厅', '警察局', '监狱'];
 
@@ -1547,22 +1617,33 @@ function restrain(t, by, tool) {
      否则在车站铐人就会被当成「已在警察局」而提前囚禁，抬进监狱的永久淘汰就丢了。 */
 }
 
-/* 攻击后谁露脸：暗袭＝攻击者不因此明置 */
-function silentAttack(c, t, atk, wasIncap) {
-  if (SPECIAL.some(k => t.dist === k) && c.dist === t.dist) return false;  // 特殊建筑里暗袭无效
+/* 攻击后谁露脸：暗袭＝攻击者不因此明置。
+   返回「为什么这次没明置」这句话（'' ＝ 要明置）。
+   ★ 第 18 轮修的三件事：
+   ① **已经明置的人一律返回 ''** —— 他本来就亮着，再说「未因这次攻击明置」
+      是假话（用户实测：明置的杀手近身攻击，日志却说他有暗袭）。
+   ② **杀手只认手枪**（数据表：「夜间用手枪发动的攻击具有暗袭」）。
+      以前写成 `isGun()`，于是夜间端一把狙击步枪／别的枪械也算暗袭 —— 表里没这句。
+   ③ **补刀单独说一声**：打已经倒下的人天然不露脸，那不是「这次攻击有暗袭」，
+      而是「对方已经没有目击能力」。两件事分开写，玩家才读得懂日志。 */
+const QUIET_AMBUSH = '<b>暗袭</b>';
+function silentWhy(c, t, atk, wasIncap) {
+  if (c.revealed) return '';
+  if (SPECIAL.some(k => t.dist === k) && c.dist === t.dist) return '';  // 特殊建筑里暗袭无效
   /* 「打已经倒下的人不露脸」看的是**开枪之前**的状态。
      以前这里直接读 `t.st.down || t.hp === 0`，而两处调用都在伤害结算**之后** ——
      一个满血目标被打到 0 的那一刻，正好满足「hp === 0」，于是连私家侦探
      白天用手枪都可能被判成暗袭（2026-12-11 用户实测）。现在由调用方把
      「打之前」的结论传进来；没传时才现读（保持向后兼容）。 */
   const wasDown = wasIncap != null ? !!wasIncap : !!(t.st.down || t.hp === 0);
-  if (wasDown) return true;
-  if (atk.w === '毒针') return true;
-  if (hasRole(c, 'hitman') && curTurn().phase === '夜' && isGun(atk.w || '')) return true;
-  if (hasRole(c, 'sniper') && curTurn().phase === '夜' && atk.w === '狙击步枪') return true;
-  if (hasItem(c, '消音器') && isGun(atk.w || '') && !isShotgun(atk.w || '')) return true;
-  return false;
+  if (wasDown) return '<b>补刀</b>';
+  if (atk.w === '毒针') return QUIET_AMBUSH;
+  if (hasRole(c, 'hitman') && curTurn().phase === '夜' && atk.w === '手枪') return QUIET_AMBUSH;
+  if (hasRole(c, 'sniper') && curTurn().phase === '夜' && atk.w === '狙击步枪') return QUIET_AMBUSH;
+  if (hasItem(c, '消音器') && isGun(atk.w || '') && !isShotgun(atk.w || '')) return QUIET_AMBUSH;
+  return '';
 }
+const silentAttack = (c, t, atk, wasIncap) => !!silentWhy(c, t, atk, wasIncap);
 
 function performRaw(name, p) {
   name = actId(name);                /* 同上 */
@@ -1577,6 +1658,9 @@ function performRaw(name, p) {
   snapshot();
 
   const t0 = (id) => byId(id);
+  /* 这一条动作要不要给玩家弹一句短提示（第 18 轮）。形如
+     `[文案键, 变量]` 或 `[文案键A, 文案键B, 变量]`（按结果二选一）。 */
+  let TOAST = null;
 
   switch (name) {
 
@@ -1608,8 +1692,9 @@ function performRaw(name, p) {
       // 血债：黑方打关键角色，一次结算 +1（被挡也算）
       if (c.side === 'mafia' && t.tier === '关键角色') blood(1, `对 ${NM(t)} 的伤害事件`);
       if (res.killed) onKilledBy(t, c.side);
-      // 暗袭
-      if (silentAttack(c, t, atk, wasIncap)) log('sys', `${NM(c)} 未因这次攻击明置（这次攻击具有<b>暗袭</b>）`);
+      // 暗袭／补刀：两个理由分开写，读日志的人才知道该防哪一样
+      const whyQuiet = silentWhy(c, t, atk, wasIncap);
+      if (whyQuiet) log('sys', `${NM(c)} 未因这次攻击明置（${whyQuiet}）`);
       else reveal(c, '当众动手');
       break;
     }
@@ -1873,7 +1958,8 @@ function performRaw(name, p) {
       const res = damage(t, dmg, dtype, { ignoreArmor: pierce, lethal: lth, by: c, item: '狙击步枪' });
       if (c.side === 'mafia' && t.tier === '关键角色') blood(1, `对 ${NM(t)} 的伤害事件`);
       if (res.killed) onKilledBy(t, c.side);
-      if (silentAttack(c, t, { w: '狙击步枪' }, wasIncapS)) log('sys', `${NM(c)} 未因这次攻击明置（这次攻击具有<b>暗袭</b>）`);
+      const whyQuietS = silentWhy(c, t, { w: '狙击步枪' }, wasIncapS);
+      if (whyQuietS) log('sys', `${NM(c)} 未因这次攻击明置（${whyQuietS}）`);
       else reveal(c, '当众开枪');
       break;
     }
@@ -1971,7 +2057,11 @@ function performRaw(name, p) {
          「打听」变成一次廉价的人数普查，而不是一次情报判断。 */
       const n = S.chars.filter(x => x.dist === k && alive(x) && !x.revealed
         && !disabled(x) && x.side !== c.side && x.side !== 'neutral').length;
-      log('rule', `打听了 ${k} 的情况：该地区有 <b>${n} 名暗置且未失能的敌人</b>`);
+      log('rule', `打听了 ${k} 的情况：该地区当前有 <b>${n} 名暗置且未失能的敌人</b>`);
+      /* 第 18 轮：日志栏是临时的，玩家真正会看的是那一闪而过的提示条。
+         引擎只把**数值**递出去（地区名与人数），句子由界面按 `inq.say` 拼 ——
+         同一句话不在这里再写一份。 */
+      TOAST = ['inq.say', { k, n }];
       break;
     }
     case 'lookup': {
@@ -1980,6 +2070,7 @@ function performRaw(name, p) {
       const zone = [k].concat(DIST[k].adj);
       const hit = S.chars.some(x => zone.includes(x.dist) && alive(x) && x.tier === '关键角色' && x.side !== c.side);
       log('rule', `通过 ${c.dist} 的邮局查询了地址：${k} 及其邻区内 <b>${hit ? '有' : '没有'}</b> 敌方关键角色`);
+      TOAST = [hit ? 'lookup.say.hit' : 'lookup.say.none', { k }];
       break;
     }
     case 'report': {
@@ -1995,7 +2086,7 @@ function performRaw(name, p) {
   }
 
   S.act.action = true;
-  return { ok: true };
+  return { ok: true, toast: TOAST };
 }
 
 
@@ -2478,6 +2569,8 @@ global.E = {
   /* 回合 */
   curTurn, curSide, sideNow, pickables, beginTurn, nextTurn, endDay,
   startAct, rest, endAct, move, perform, bonus, bonusSources, putDown, free, freeSources,
+  /* 教父能力（第 18 轮） */
+  gfUse, gfDecline, gfStep, gfStepCancel, gfChar,
   /* 调试：透支行动（第 15 轮） */
   setOverdraft, isOverdraft,
   /* 读取 */
