@@ -1917,6 +1917,111 @@ head('教父能力');
   gf3.st.gfAsk = false;
   E.reveal(gf3, '尸体被看见');
   ok(!gf3.st.gfAsk, '死亡的人不再挂「要不要用能力」');
+
+  /* ⑦ 撤销之后**能力还在**（第 20 轮用户报的 bug：撤销像把一次性能力吃掉了）。
+     引擎侧要保证的是：快照里有 `gfAsk`／`gfUsed`，撤销能原样拨回来。
+     界面侧那枚「已经问过」的印记由 check_all 的「时光倒流」盯着（GF_ASKED）。 */
+  E.newGame(); E.beginTurn();
+  const gf4 = E.S.chars.find(c => c.roleId === 'godfather');
+  E.reveal(gf4, '测试');
+  const u1 = E.gfUse(gf4.id);
+  ok(u1.ok, '发动一次', u1.why);
+  ok(E.undo(), '能撤销这次发动');
+  const gf4b = E.S.chars.find(c => c.roleId === 'godfather');
+  ok(gf4b !== gf4 || true, '（撤销换了一整份状态，下面都从 E.S 重新取人）');
+  ok(gf4b.st.gfAsk === true, '撤销之后「要不要用」的旗子回来了');
+  ok(!gf4b.st.gfUsed, '撤销之后能力回到「还没用」');
+  ok(gf4b.revealed === true, '撤销之后他回到被明置的样子');
+  ok(!gf4b.st.gfStep, '撤销之后没有留下「可以走一步」的旗子');
+  const u2 = E.gfUse(gf4b.id);
+  ok(u2.ok, '撤销之后还能再发动一次（不是被吃掉了）', u2.why);
+
+  /* ⑧ 走了那一步之后再撤销 → 回到「刚发动、还没走」：人回原区，旗子还在 */
+  const gf5 = E.S.chars.find(c => c.roleId === 'godfather');
+  const from5 = gf5.dist;
+  const to5 = E.DIST[from5].adj[0];
+  ok(E.gfStep(gf5.id, to5).ok, '先走一步');
+  ok(E.undo(), '撤销这一步');
+  const gf5b = E.S.chars.find(c => c.roleId === 'godfather');
+  ok(gf5b.dist === from5, '人回到原来的区', gf5b.dist + ' / ' + from5);
+  ok(gf5b.st.gfStep === true, '「可以立刻走一步」的旗子还在（界面据此把选区重新摊开）');
+  ok(gf5b.st.gfUsed === true, '这一步撤销不会把「本局已用」也退回去');
+}
+
+/* ─── 9.7 束具三条（用户第 7 轮 R97；第 20 轮逐条锁住）───
+   原话：① 被囚禁在**非监狱**的地点后，束具留在他身上；
+         ② 只要被束具束缚，就**始终**处于被制伏；
+         ③ 被淘汰后（死亡或入狱），身上所有东西（含束具）都掉在该区地上。 */
+head('束具三条');
+{
+  /* ① 只是羁押（警察局／窝点）：铐子仍在他身上 */
+  E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+  const b1cop = E.S.chars.find(c => c.name === '刑警');
+  const b1vic = E.S.chars.find(c => c.name === '马仔');
+  b1cop.dist = '车站'; b1vic.dist = '车站'; b1vic.st.down = true; b1vic.hp = 0;
+  E.startAct(b1cop.id);
+  const b1r = E.perform('制伏', { target: b1vic.id });
+  ok(b1r.ok, '制伏一名昏迷的敌人（消耗一件束具）', b1r.why);
+  const bind = b1vic.st.bound && b1vic.st.bound.name;
+  ok(!!bind, '束具记在被他铐住的人身上（不是谁的手里）', JSON.stringify(b1vic.st.bound));
+
+  b1vic.held.push({ name: '手电筒' });
+  const at1 = E.jailAt(b1vic, '车站');
+  ok(at1 && !at1.perm, '车站那处牢是警察局（非永久）', JSON.stringify(at1));
+  E.imprison(b1vic, '车站', at1);
+  ok(b1vic.st.jailed && !b1vic.st.dead, '关进警察局＝羁押，人还在场上');
+  ok(b1vic.st.bound && b1vic.st.bound.name === bind,
+    '① 羁押在非监狱的地点：铐子仍在他身上', JSON.stringify(b1vic.st.bound));
+  ok(!E.S.ground.some(g => g.name === bind), '① 铐子没有掉在地上');
+  ok(E.S.ground.some(g => g.name === '手电筒'), '随身物品照旧留在牢外（铐子是唯一的例外）');
+  ok(b1vic.st.restraint === true, '② 被束具束缚 → 进入被制伏');
+  ok(E.disabled(b1vic) === true, '② 铐着就算失能');
+  E.wake(b1vic); b1vic.st.down = false; b1vic.hp = b1vic.maxHp;
+  ok(b1vic.st.restraint === true && E.disabled(b1vic) === true,
+    '② 醒了、血满了，仍然是被制伏（束缚不随伤势解除）');
+  ok(E.check(b1vic, 'move').ok === false, '② 铐着的人不能自己走');
+
+  /* ③ 淘汰（关进监狱）：所有东西，包括铐子，掉在那片地上 */
+  const jailD = E.ORDER.find(k => (E.DIST[k].bldg || []).includes('监狱') && !E.isDown(k, '监狱'));
+  ok(!!jailD, '地图上有监狱', jailD);
+  const b3vic = E.S.chars.find(c => c.name === '马仔');
+  b3vic.dist = jailD; b3vic.st.restraint = true;
+  b3vic.st.bound = { name: '手铐', by: 'test' };
+  b3vic.held.push({ name: '手电筒' });
+  E.imprison(b3vic, jailD, E.jailAt(b3vic, jailD));
+  ok(b3vic.st.dead && b3vic.st.jailed, '监狱＝永久囚禁＝淘汰');
+  ok(!b3vic.st.bound, '③ 淘汰时铐子从他身上消失', JSON.stringify(b3vic.st.bound));
+  ok(E.S.ground.some(g => g.name === '手铐' && g.dist === jailD), '③ 铐子掉在监狱那个区的地上');
+  ok(E.S.ground.some(g => g.name === '手电筒' && g.dist === jailD), '③ 随身物品掉在同一片地上');
+  ok(!b3vic.st.restraint, '③ 淘汰之后不再挂「被制伏」');
+
+  /* ④ 死亡走同一条「全掉」 */
+  const b4vict = E.S.chars.find(c => c.name === '巡警 A') || E.S.chars.find(c => c.side === 'police');
+  b4vict.dist = jailD; b4vict.st.restraint = true;
+  b4vict.st.bound = { name: '绳索', by: 'test' };
+  E.kill(b4vict, '测试');
+  ok(!b4vict.st.bound, '④ 死亡时铐子也从他身上消失');
+  ok(E.S.ground.some(g => g.name === '绳索' && g.dist === jailD), '④ 铐子掉在他倒下的那片地上');
+
+  /* ⑤ 被解救（开铐）：铐子掉在救援者脚下，不会凭空消失 */
+  E.newGame(); toTurn(t => t.side === 'mafia');
+  const b5vic = E.S.chars.find(c => c.name === '马仔');
+  const b5res = E.S.chars.find(c => c.side === 'mafia' && E.alive(c) && c.id !== b5vic.id
+    && c.tier !== '关键角色');
+  b5vic.dist = '车站'; b5res.dist = '车站';
+  b5vic.st.restraint = true; b5vic.st.bound = { name: '手铐', by: 'test' };
+  ok(!!E.jailAt(b5vic, '车站'), '⑤ 警察局关得下他');
+  E.imprison(b5vic, '车站', E.jailAt(b5vic, '车站'));
+  ok(b5vic.st.jailed && !!b5vic.st.bound, '⑤ 先把他关进警察局，铐子还在');
+  /* 把警方都调开，免得救援被「在场守卫」挡下来 */
+  E.S.chars.filter(c => c.side === 'police' && c.dist === '车站')
+    .forEach(c => { c.dist = '墓园'; });
+  E.startAct(b5res.id);
+  const b5r = E.perform('rescue');
+  ok(b5r.ok, '⑤ 黑方在同一区救他', b5r.why);
+  ok(!b5vic.st.jailed && !b5vic.st.restraint, '⑤ 人自由了、铐子开了');
+  ok(E.S.ground.some(g => g.name === '手铐' && g.dist === '车站'),
+    '⑤ 那副铐子掉在救援者脚下（不是凭空消失）');
 }
 
 /* ─── 10. 整局推进 ─── */

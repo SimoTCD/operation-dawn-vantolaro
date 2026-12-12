@@ -1570,7 +1570,9 @@ const bindsOf = (c) => {
   (c.equip || []).forEach(e => { if (isBind(e.name) && names.indexOf(e.name) < 0) names.push(e.name); });
   return names;
 };
-/* 束具离开身体：被解救、被囚禁、被杀死时，它掉在当地的地上（谁都能捡）。 */
+/* 束具离开身体：被解救、被淘汰（死亡或入狱）时，它掉在当地的地上（谁都能捡）。
+   注意「被囚禁」不在此列 —— 羁押在警察局／窝点的人仍然铐着（第 7 轮 R97 第 1 条），
+   只有关进监狱（＝淘汰）才掉。 */
 function dropBound(c, where) {
   const b = c && c.st && c.st.bound;
   if (!b) return null;
@@ -1743,7 +1745,12 @@ function performRaw(name, p) {
 
     /* ── 救援 ───────────────────────────────────── */
     case 'rescue': {
-      const ally = S.chars.filter(x => x.dist === c.dist && x.st.restraint && x.side === c.side && x.id !== c.id);
+      /* 「同区的己方被制伏者」＝**自由的人**，不包括关在牢里的 ——
+         牢里的同伙要走下面的劫囚那一支。以前这里少了 `!x.st.jailed`，
+         于是黑方去救被关进警察局的同伙，走的是这一支：铐子掉了、人还在牢里，
+         玩家看到的是「救了个寂寞」（第 20 轮做束具断言时才发现）。 */
+      const ally = S.chars.filter(x => x.dist === c.dist && x.st.restraint && x.side === c.side
+        && x.id !== c.id && !x.st.jailed);
       if (ally.length) {
         ally.forEach(x => { x.st.restraint = false; x.cuffedBy = null; dropBound(x, c.dist); });
         log('rule', `${NM(c)} 解除了针对 ${ally.map(x => NM(x)).join('、')} 的制伏`);
@@ -1755,11 +1762,14 @@ function performRaw(name, p) {
       const guards = S.chars.filter(x => x.dist === c.dist && x.side !== c.side && alive(x) && !disabled(x));
       if (guards.length) {
         restrain(c, null); c.st.stun = false;
-        log('rule', `${NM(c)} 尝试救援但失败了：当前地区有 ${guards.map(g => g.name).join('、')} 在场，他们制伏了 {NM(c)} 并将其囚禁于当前地区`);
+        log('rule', `${NM(c)} 尝试救援但失败了：当前地区有 ${guards.map(g => g.name).join('、')} 在场，他们制伏了 ${NM(c)} 并将其囚禁于当前地区`);
       } else {
         cellJail.forEach(j => {
           const v = byId(j.id);
           v.st.jailed = false; v.st.restraint = false; v.jailDist = null;
+          /* 开铐：那副铐子掉在**救援者脚下**（§6.9.x）。羁押期间它一直在他身上，
+             现在人自由了、铐子留在原地 —— 以前这里直接清 restraint，束具凭空消失。 */
+          dropBound(v, c.dist);
           S.jail = S.jail.filter(x => x !== j);
           const N = tierN(v.tier);
           if (j.by === 'police') opinion(-(N + 1), `${NM(v)} 被救走（−N−1）`);
@@ -2151,8 +2161,13 @@ function imprison(victim, k, place) {
   S.chars.forEach(x => {
     if (x.watch === victim.id) { x.watch = null; log('sys', `${NM(x)} 跟丢了目标（对方已被囚禁）`); }
   });
-  // 物品留在牢外：掉在囚禁地那一片地上，谁都能来捡（§6.9.7）
-  dropBound(victim, k);
+  /* 物品留在牢外：掉在囚禁地那一片地上，谁都能来捡（§6.9.7）。
+     ★ 第 20 轮（用户第 7 轮 R97 第 1 条）**束具有一个例外**：
+       被囚禁在**非监狱**的地点（警察局／窝点）只是羁押，人还在场上、还铐着，
+       那副铐子物理上仍在他身上 —— 它不能飞到地上。
+       只有**淘汰**（死亡，或关进监狱）才把所有东西一起清掉，
+       所以 dropBound 挪到了下面 perm 那一段。 */
+  if (perm) dropBound(victim, k);
   victim.equip.forEach(e => e.dur = 0);
   const prisonDrop = victim.equip.map(e => e.name).concat(victim.held.map(h => h.name));
   victim.equip = []; victim.held = [];
@@ -2173,7 +2188,13 @@ function imprison(victim, k, place) {
      所以它走和死亡同一个出口：明置、清状态、断开携带与监视。
      只留 st.jailed / jailer / jailDist 三个字段给地图画那道红栏杆 ——
      「他在监狱里」这件事本身要看得见，而「他还在场上」不必。 */
-  if (perm) { victim.st.dead = true; outOfPlay(victim, '入狱'); }
+  if (perm) {
+    /* 淘汰＝所有东西都掉：铐子也在其中（R97 第 3 条）。
+       非 perm 的上面已经跳过这一步 —— 羁押中的铐子留在他身上（第 1 条）。 */
+    dropBound(victim, k);
+    victim.st.dead = true;
+    outOfPlay(victim, '入狱');
+  }
   if (perm && hasRole(victim, 'godfather')) end('警方', '教父入狱');
 }
 

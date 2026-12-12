@@ -1403,7 +1403,8 @@ button.tag.dim{opacity:.55;border-style:dashed}
    它是**身份**（别人看不看得见你），不是「此刻的处境」—— 所以不进徽章那一排，
    也不借用「好／警告」那套颜色：那套颜色说的是「这对你是好是坏」，
    而明置对警方是好事、对黑方是坏事，同一个颜色会在两边说反话。
-   只靠线的实／虚分辨：明置实线、暗置虚线且更淡。点一下和徽章一样能看解释。 */
+   只靠**底色**分辨：明置浅底深字、暗置深底浅字，两套主题同一组绝对色。
+   点一下和徽章一样能看解释。 */
 .idmk{
   display:inline-block;vertical-align:1.5px;margin-left:6px;cursor:pointer;
   /* ★ 第 19 轮：这里写的 `font-family:var(--f-ui)` 是错的 —— --f-ui 是**字号**，
@@ -1412,19 +1413,21 @@ button.tag.dim{opacity:.55;border-style:dashed}
   font-family:var(--f-sans);font-weight:400;
   font-size:calc(9.5px * var(--ui));line-height:1;letter-spacing:.06em;
   padding:2px 4px 1.5px;border-radius:3px;
-  border:1px solid var(--c-ui-textFaint);color:var(--c-ui-textDim);
+  /* ★ 第 20 轮：这一对记号**不跟深浅模式**，见 _theme.py 的 IDMK。
+     明置＝浅底深字、暗置＝深底浅字；两套主题里是同一组绝对色。 */
+  background:var(--c-idmk-onBg);color:var(--c-idmk-onInk);
+  border:1px solid var(--c-idmk-onLine);
   transition:.12s;
 }
-/* 暗置 ＝ 明置的**阴阳面**（第 19 轮用户要求）：
-   明置是「描边 ＋ 同色字」（空心的），暗置就做成「同色底 ＋ 底色字」（实心的）。
-   以前暗置用虚线加更淡，读起来像「同一个东西的弱化版」，不像另一半。
-   两个都用主题色（--c-ui-textDim / --c-ui-panel），深浅两套各自生效。 */
 .idmk.off{
-  border-style:solid;border-color:var(--c-ui-textFaint);
-  background:var(--c-ui-textDim);color:var(--c-ui-panel);
+  background:var(--c-idmk-offBg);color:var(--c-idmk-offInk);
+  border-color:var(--c-idmk-offLine);
 }
-.idmk:hover{color:var(--c-ui-text);border-color:var(--c-ui-textDim)}
-.idmk.off:hover{background:var(--c-ui-text);border-color:var(--c-ui-text)}
+/* hover 只把**底**提亮一档，字色一律不动 —— 旧版 hover 改的是字色
+   （`color:--c-ui-text`），浅色模式下等于把深字压成更深的黑，
+   底又没变亮，整个记号糊成一团（用户第 20 轮的截图）。 */
+.idmk:hover{background:var(--c-idmk-onBgHover)}
+.idmk.off:hover{background:var(--c-idmk-offBgHover)}
 
 /* 状态弹窗里「它从哪来／它带来什么」那一小栏：比正文小一号、左边一条细线。
    上下两个方向都能点（失能→来源，被震慑→后果），所以每条都是一个按钮。 */
@@ -1972,8 +1975,11 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
      以前写死 `top:46px*ui`，而顶栏的真实高度是 44–53px（随字号 100%–160% 变）
      —— 于是上边距 2–7px、左边距 22px*ui≈26px，两块白留得不一样多。
      现在纵向用「顶栏实际高度 ＋ 同一个 gap」，由 JS 量出来写进 --top-h
-     （见 syncTopH()；量不到时退回 44px）。横向与纵向共用 --tip-gap。 */
-  --tip-gap:calc(22px * var(--ui));
+     （见 syncTopH()；量不到时退回 44px）。横向与纵向共用 --tip-gap。
+     **第 20 轮：22px → 11px。** 两边的缝相等之后，留白本身偏大 ——
+     提示框离顶栏和离屏幕左边各空出 22×ui（160% 字号下是 35px），
+     读起来像「掉在页面中间」。折半之后正好是「贴着角、又不挤」。 */
+  --tip-gap:calc(11px * var(--ui));
   position:fixed;left:var(--tip-gap);top:calc(var(--top-h,44px) + var(--tip-gap));
   transform:translateY(-8px);z-index:70;
   display:flex;align-items:center;gap:10px;

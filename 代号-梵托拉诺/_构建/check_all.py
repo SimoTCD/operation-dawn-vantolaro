@@ -899,6 +899,30 @@ def check_tip(tpl, ui):
         fail('轻提示', 'rich() 的「\\n → <br>」不见了 —— 强制换行会失效（且不报错）')
 
 
+def check_timetravel(ui):
+    """撤销／重做之后，界面上那些「我记着已经做过」的印记必须一起作废。
+
+    用户 2026-12-12 第 20 轮报的 bug：教父发动能力后撤销，系统不再问。
+    真因不在引擎（快照里有 `st.gfAsk`），而在界面侧那枚 `GF_ASKED` ——
+    它不进快照，撤销把它留在原地，于是 `maybeGodfather()` 认为「已经问过」。
+    凡是「因为已经弹过窗 / 已经选过」而压在界面上的旗子，都得在这里清掉。
+    """
+    i = ui.find('function clearUIOnTimeTravel()')
+    if i < 0:
+        return fail('时光倒流', '找不到 clearUIOnTimeTravel() —— 撤销后界面会停在上一帧')
+    j = ui.find('\n}', i)
+    body = ui[i:j]
+    if 'GF_ASKED' not in body:
+        fail('时光倒流', 'clearUIOnTimeTravel() 没有清 GF_ASKED —— 教父撤销后不会再问')
+    # 撤销的两条入口（面板按钮 / 快捷键）都必须走这个清理函数
+    for pat, what in ((r"#do-undo'?\),?\s*\}?\s*;?\s*if\s*\(u\)", '面板撤销按钮'),
+                      (r"k === 'z'", 'Ctrl+Z')):
+        m = re.search(pat, ui)
+        if m and 'clearUIOnTimeTravel()' not in ui[m.start():m.start() + 260]:
+            line = ui[:m.start()].count('\n') + 1
+            fail('时光倒流', f'{what}那一路（第 {line} 行）没有调 clearUIOnTimeTravel()')
+
+
 def check_defaults(ui, txt):
     """默认值集中管理：PREFS 是唯一真源，RESET 读它的快照。
 
@@ -970,6 +994,7 @@ def main():
     check_map_ink(tpl)
     check_defaults(ui, read(TXT))
     check_tip(tpl, ui)
+    check_timetravel(ui)
     check_js_syntax(ROOT)
     check_js_globals(ui, eng)
     check_text_scatter(ROOT)
@@ -978,7 +1003,7 @@ def main():
     check_fresh()
 
     for sec in ('文案缺键', '动作面板', '附赠动作', '开局布置', '伤害类型', 'id', '旧名回潮', '相邻几何', '昼夜',
-                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示'):
+                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '时光倒流'):
         rows = [m for s, m in FAIL if s == sec] + [m for s, m in WARN if s == sec]
         if not rows:
             continue

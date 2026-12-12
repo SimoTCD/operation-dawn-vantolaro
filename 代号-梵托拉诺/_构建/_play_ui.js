@@ -1804,7 +1804,16 @@ function bindTags(root) {
 let GF_ASKED = '';        // 已经为谁弹过这一问（关掉窗之后还会再 renderAll）
 function maybeGodfather() {
   const c = S().chars.find(x => x.st && x.st.gfAsk && E.alive(x));
-  if (!c) { GF_ASKED = ''; return; }
+  if (!c) {
+    GF_ASKED = '';
+    /* ★ 第 20 轮：撤销／重做会把局面拨回「刚发动、还没走那一步」——
+       引擎身上的 `gfStep` 旗子回来了，而地图上的高亮（AIM）是**界面**状态，
+       被 clearUIOnTimeTravel 清掉了。不把这一步重新摊开，玩家就看着一条
+       「可以立即移动一步」的日志，却找不到任何入口。 */
+    const g = S().chars.find(x => x.st && x.st.gfStep && E.alive(x));
+    if (g && !AIM && !PICK && $('#mask').hidden) gfStepPick(g.id);
+    return;
+  }
   if (GF_ASKED === c.id) return;
   /* 手头还有一个窗（选武器／选地区／经手物品）就先等 —— 两张窗叠着，
      「确定」到底确认哪一张会变成猜谜。那些窗一关就会再 renderAll 一次。 */
@@ -1825,6 +1834,12 @@ function gfDoUse(id) {
   const r = E.gfUse(id);
   if (!r || r.ok === false) return toast((r && r.why) || L('gf.ask.fail'));
   renderAll();
+  gfStepPick(id);
+}
+
+/* 「立刻走一步」的选区。两个入口共用：点了「发动能力」之后，以及
+   **撤销把局面拨回这一刻**之后（见 maybeGodfather）。 */
+function gfStepPick(id) {
   const c = E.byId(id);
   if (!c || !c.st.gfStep) return;
   /* 那一步是一次**移动**，所以高亮用「能走到哪」的青绿（'hot'），不用情报那支青柠；
@@ -2669,7 +2684,12 @@ function renderActing(c) {
   });
   bindTags($('#detail'));
   bindHeld($('#detail'), c);
-  const u = $('#do-undo'); if (u) u.onclick = () => { if (E.undo()) renderAll(); };
+  /* 撤销／重做一律走 clearUIOnTimeTravel：只 `renderAll()` 会把上一次的
+     选区、临时视角、教父那面「已问过」的印记留在原地。 */
+  const u = $('#do-undo'); if (u) u.onclick = () => {
+    if (!E.undo()) return toast(L('key.noundo'));
+    clearUIOnTimeTravel(); renderAll();
+  };
   const mb = $('#do-move');
   if (mb) mb.onclick = () => (MOVE ? cancelMove() : startMove(c));
   const e = $('#do-end'); if (e) e.onclick = () => endActNow();
@@ -4756,6 +4776,11 @@ function clearUIOnTimeTravel() {
   EYE = null;
   MOVE = null;
   HOLD = null;
+  /* 撤销／重做之后，那一问要**重新问**（第 20 轮用户报的 bug）。
+     `GF_ASKED` 记的是「已经为谁弹过窗」，它活在界面侧、不进快照 ——
+     撤销把 `st.gfAsk` 恢复出来了，这枚印记却还留着，于是再也问不出来，
+     看起来就像「教父的一次性能力被撤销吃掉了」。 */
+  GF_ASKED = '';
   if (!FO.kind) return;
   let alive = true;
   if (FO.kind === 'char') alive = !!E.byId(FO.key);

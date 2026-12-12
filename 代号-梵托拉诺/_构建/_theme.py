@@ -148,6 +148,28 @@ AIM = dict(
     blue='#3B87D6',
 )
 
+# 名字旁边那枚「明置／暗置」小记号（第 19 轮从徽章里拆出来）。
+# ★ 第 20 轮用户定的口径：**两套主题共用同一组值，不跟着深浅模式换。**
+#   理由：这两枚记号说的是同一件事的两个面，换成相对色就必然有一边反掉 ——
+#   旧版用 `--c-ui-textDim` 当填充，深色模式下那是一块**亮**的实心，
+#   于是「暗置」看起来比「明置」更亮（用户截图里的那个反）。
+#   现在钉死成绝对的一对：
+#     明置 ＝ 浅底 ＋ 深字（纸）
+#     暗置 ＝ 深底 ＋ 浅字（墨）
+#   两套主题里读起来一样，也就不用再管「实心是亮还是暗」。
+#   hover 只把**底**提亮一档，字色不动（旧版 hover 把字改成 --c-ui-text，
+#   浅色模式下等于把深字改成更深的黑、再把底压掉，糊成一团）。
+IDMK = dict(
+    onBg='#EFE7D7',         # 明置：浅底（比纸再暖一档，压在浅色面板上也分得出）
+    onInk='#241E17',        # 明置：深字
+    onLine='#C6B79C',       # 明置：描边（浅色下给它一条边，否则只是一块浅色）
+    onBgHover='#FBF6EA',    # 明置 hover：底再亮一档
+    offBg='#2C2723',        # 暗置：深底
+    offInk='#F2EBDD',       # 暗置：浅字
+    offLine='#5A5147',      # 暗置：描边（深色模式下没有这条边，它就和面板糊在一起）
+    offBgHover='#3A342C',   # 暗置 hover：底抬一档（仍然比字暗）
+)
+
 INK = dict(
     main='#16110D',
     soft='#4A4038',
@@ -566,6 +588,7 @@ def css_vars():
     flat.update(_flat(BOARD, 'c-board-'))
     flat.update(_flat(HOT, 'c-hot-'))
     flat.update(_flat(AIM, 'c-aim-'))
+    flat.update(_flat(IDMK, 'c-idmk-'))
     flat.update(_flat(INK, 'c-ink-'))
     flat.update(_flat(CAM, 'c-cam-'))   # 摄像头小红灯：--c-cam-led
     flat.update(_flat(NIGHT, 'c-night-'))
