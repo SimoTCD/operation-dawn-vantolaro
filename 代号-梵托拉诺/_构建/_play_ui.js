@@ -131,6 +131,18 @@ const ACT_GROUPS = {
 const ACT_NAME = {};
 PANEL_DEF.forEach(p => { ACT_NAME[p.id] = p.name; });
 /* 面板上想换个更好懂的说法时，只改这里（键是 id） */
+/* 副标题说「哪里不成立」，点了之后的短提示说「怎样才成立」（第 22 轮用户要求）。
+   以前两处引的是**同一句** `ck.why` —— 副标题已经写着「本区有监控覆盖」，
+   再弹一遍一模一样的字，等于什么都没多说一句。
+   现在每个动作在 `文案/界面.md` 里有自己的 `actwhy.<id>`（一句「怎么才行」），
+   拼法是「{哪里不成立}。{怎么才成立}」；没写的动作退回一句通用的，不静默。 */
+function whyTip(id, why, label) {
+  const k = 'actwhy.' + id;
+  const more = L(k);
+  if (more !== k) return L('why.tip.join', { why, more });
+  return L('why.tip.generic', { act: label || id, why });
+}
+
 const ACT_LABEL = {
   demolish: '炸毁建筑',
 };
@@ -2039,13 +2051,13 @@ function goJail(c) {
     closeDlg();
     const r = E.putDown(c.id, at.bld);
     if (!r.ok) return tip(r.why);
-    tip(L('drop.jail.ok', { where: at.bld }));
+    tip(L('drop.jail.ok', { where: at.bld, who: idTxt(onMe[0]) }));
     renderAll();
   };
   /* 监狱是终局动作（人直接淘汰），给一次确认；看守所／窝点能救回来，不拦。 */
   if (!at.perm) return go();
   dlg(L('drop.jail', { where: at.bld }),
-    `<b>${esc(onMe[0].name)}</b> 将被关进${esc(at.bld)}并<b>淘汰出局</b> —— 关进去就再也救不回来了。`,
+    `<b>${esc(idTxt(onMe[0]))}</b> 将被关进${esc(at.bld)}并<b>淘汰出局</b> —— 关进去就再也救不回来了。`,
     [{ label: L('dlg.cancel'), cls: 'ghost', fn: closeDlg },
      { label: L('drop.jail.go'), cls: 'primary', fn: go }]);
 }
@@ -2062,8 +2074,11 @@ function putDownNow(c) {
   const at = who ? E.jailOption(c, who) : null;
   const r = E.putDown(c.id);
   if (!r.ok) return tip(r.why);
-  if (at && who) tip(L('drop.ok.warn', { who: who.name }));
-  else tip(L('drop.ok'));
+  /* 点名（第 22 轮）：以前只有「已将该角色放下」—— 扛着谁、放下的是谁，全凭记。
+     同名分属两方时由 idTxt 补上「警方的」，同一方多个时带 A／B。 */
+  if (!who) return;
+  if (at) tip(L('drop.ok.warn', { who: idTxt(who) }));
+  else tip(L('drop.ok', { who: idTxt(who) }));
   renderAll();
 }
 
@@ -2092,7 +2107,7 @@ function freeBox(c) {
       <div class="acts acts3">${list.map(b => {
         const off = b.ok === false;
         return `<button class="abtn${off ? ' dis' : ''}" data-free="${esc(b.id)}"${off
-          ? ` aria-disabled="true" data-why="${esc(b.why || L('act.off.why'))}"` : ''} title="${esc(off ? (b.why || '') : (b.s || ''))}">
+          ? ` aria-disabled="true" data-why="${esc(whyTip(b.id, b.why || L('act.off.why'), b.name))}"` : ''} title="${esc(off ? (b.why || '') : (b.s || ''))}">
         <span class="t">${(FREE_BTN_ICON && b.id === 'dropitem') ? ico : ''}${esc(b.name)}</span><span class="s">${
           hintTxt(off ? (b.why || '—') : b.s)}</span></button>`;
       }).join('')}</div>
@@ -2604,6 +2619,13 @@ function compactCard(c) {
    只有第 2 个及以后才需要编号，否则会显示成「市长市」。 */
 const idxOf = (c) => String(c.tag || '').replace(E.SHORT[c.name] || '', '');
 const nmTxt = (c) => c.name + (idxOf(c) ? ' ' + idxOf(c) : '');
+/* 名字够不够分清一个人（第 22 轮用户要求）：
+   同名多个人 → `nmTxt` 已经带 A／B；但**同名且分属两方**时，字母是各数各的，
+   光看「A」还是猜不出是谁家的。那时前面补一句阵营：「警方的私家侦探」。
+   用在**会被单独看到**的地方（提示条、弹窗正文）；
+   功能栏／名片里本来按阵营分栏，那里只用 `nmTxt` 就够，不补。 */
+const idTxt = (c) => (c && S().chars.some(x => x.id !== c.id && x.name === c.name && x.side !== c.side)
+  ? L('name.camp', { camp: E.CAMP_CN[c.side] }) : '') + (c ? nmTxt(c) : '');
 const nmSup = (c) => idxOf(c) ? ' ' + esc(idxOf(c)) : '';
 
 function renderActing(c) {
@@ -2633,10 +2655,11 @@ function renderActing(c) {
        鼠标停一下就看得全，不用去猜省略号后面是什么。 */
     const sub = ck.ok ? (used ? L('act.used.short') : shortHint(n)) : (ck.why || '');
     /* 为什么现在做不了 —— 点了会弹这条（第 21 轮）。
-       和按钮上那行小字是**同一句话**，只是短提示框不会被两行截断。 */
+       第 22 轮起它**不再等于**按钮上那行小字：小字说「哪里不成立」，
+       这条说「怎样才成立」（见 whyTip）。 */
     const why = ck.ok
       ? (used ? L('act.used.why') : '')
-      : (ck.why || L('act.off.why'));
+      : whyTip(n, ck.why || L('act.off.why'), actLabel(n));
     const ok = ck.ok && !used;
     return `<button class="abtn${ok ? '' : ' dis'}" data-act="${esc(n)}"${ok ? ''
       : ` aria-disabled="true" data-why="${esc(why)}"`} title="${esc(sub.replace(/<br\s*\/?>|\\n/g, ' '))}">
@@ -2682,7 +2705,7 @@ function renderActing(c) {
       <div class="sech">${L('side.bonus')} · ${s.act.bonus ? '已用' : '可用'}</div>
       <div class="acts">${bs.map(b => {
         const off = (s.act.bonus && !E.isOverdraft()) || b.ok === false;
-        const why = b.ok === false ? (b.why || L('act.off.why'))
+        const why = b.ok === false ? whyTip(b.id, b.why || L('act.off.why'), b.name)
           : L('act.bonus.used.why');
         return `<button class="abtn${off ? ' dis' : ''}" data-bonus="${b.id}"${off
           ? ` aria-disabled="true" data-why="${esc(why)}"` : ''} title="${esc(b.ok === false ? (b.why || '') : (b.s || ''))}">
@@ -3435,6 +3458,9 @@ let AIM = null;
 function askTarget(pool, label, cb) {
   const list = (pool || []).filter(Boolean);
   if (!list.length) return abortAct(L('aim.empty.tok'));
+  /* 从这一行起，提示交给顶部横幅（第 22 轮）。残留的短提示要收掉 ——
+     它自带倒计时，和「请点一个目标」并排出现时，玩家会以为倒计时是时限。 */
+  hideTip();
   /* 进「选目标」之前，把别的模式先撤干净（2026-12-08 实测）：
      先按 1／点「移动」，再用快捷键走「搜查后追击」，地图上那些发绿的
      「可以走到这儿」会一直亮着、还点得动 —— 一次点击到底算走还是算打？
@@ -3452,6 +3478,7 @@ function askTarget(pool, label, cb) {
 function askBuildingTarget(pairs, label, hint, cb) {
   const list = (pairs || []).filter(Boolean);
   if (!list.length) return abortAct('没有可选的建筑');
+  hideTip();                    // 同 askTarget：横幅接管提示
   holdKeep();
   AIM = { bpool: new Set(list.map(([k, b]) => bkey(k, b))), label, hint, bcb: cb };
   renderAll();
@@ -3468,6 +3495,7 @@ function askBuildingTarget(pairs, label, hint, cb) {
 function askDistrictTarget(list, label, cb, sticky, tone, eye) {
   const ks = (list || []).filter(Boolean);
   if (!ks.length) return abortAct(L('aim.empty.dist'));
+  hideTip();                    // 同 askTarget：横幅接管提示
   holdKeep();
   AIM = { dpool: new Set(ks), label, dcb: cb, sticky: !!sticky, tone: tone || '' };
   EYE = eye || null;
@@ -3777,8 +3805,11 @@ function clickBonus(id) {
        他的入口只有「谈判」，而谈判要求目标先明置。 */
     const tie = c.held.concat(c.equip).some(h => h.name === '手铐' || h.name === '绳索');
     /* v1.5.5 实测问题 5：不再用弹窗列名字——那些「攻击或制伏 X/X 生命」的副标题
-       又长又绕。直接给一句短提示，让玩家在地图上点发亮的棋子（和普通攻击一样）。 */
-    tip(L('chase.tip'));
+       又长又绕。让玩家在地图上点发亮的棋子（和普通攻击一样）。
+       ★ 第 22 轮：**这里不再弹短提示**。顶部那条横幅（`#aimbar`）已经写着
+       「搜查后追击 · 点击地图上发亮的棋子（N 个合法目标）」，还带一颗「取消」；
+       再在左上角弹一条会自动消失的短提示，等于同一句话说两遍，而且那条倒计时
+       会让人以为「必须在它走完之前选完」。横幅是常驻的，它才是这条流程的提示。 */
     askTarget(pool, L('chase.title'), (target) => {
         /* 制伏有两个前提：① 手上有束具；② 目标得是失能的（引擎那道判据）。
            以前只查①，于是「追上一个活蹦乱跳的人 → 选制伏 → 被拒绝 → 界面已经收了」
@@ -4630,7 +4661,7 @@ function showPending() {
     const first = ppl[0];
     const car = E.byId(first.st.carriedBy);
     dlg(L('dismount.title'),
-      L('dismount.body', { who: `<b>${esc(first.name)}</b>`, carrier: `<b>${esc(car ? car.name : '?')}</b>` }) + L('dismount.note'),
+      L('dismount.body', { who: `<b>${esc(idTxt(first))}</b>`, carrier: `<b>${esc(car ? idTxt(car) : '?')}</b>` }) + L('dismount.note'),
       [{ label: L('dismount.stay'), cls: 'ghost', fn: closeDlg },
        { label: L('dismount.go'), cls: 'primary', fn: () => {
            closeDlg();

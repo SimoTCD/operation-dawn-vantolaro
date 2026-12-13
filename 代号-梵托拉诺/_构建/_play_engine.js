@@ -165,6 +165,9 @@ const START_DIST = {
    只有一个时不带后缀（「市长」，不是「市长 A」）。
    为什么用字母不用数字：数字读起来像「第几个」，字母读起来像「哪一个」，
    而这几张牌是同一种人，不是排队。 */
+/* 「马仔」→「A」；唯一的角色没有字母（tag 就是简称本身）。 */
+const tagLetter = (c) => String(c.tag || '').replace(SHORT[c.name] || '', '');
+
 function assignTags(chars) {
   const cnt = {}, seen = {};
   chars.forEach(c => { cnt[c.name] = (cnt[c.name] || 0) + 1; });
@@ -1384,8 +1387,8 @@ function check(c, actName, ctx) {
       /* 第 7 轮：潜藏的前提从「恒为真」改成「当前是明置的」——
          暗置的人再潜藏一次没有任何效果，却会白白花掉一个动作，
          而且让人误以为「按一下更安全」。写清楚比允许更省事。 */
-      if (!self.revealed) return { ok: false, why: '无法潜藏：该角色已经处于暗置状态' };
-      if (self.side === 'mafia' && monitorCovers(self.dist)) return { ok: false, why: '无法潜藏：本区有监控覆盖' };
+      if (!self.revealed) return { ok: false, why: '该角色目前为暗置' };
+      if (self.side === 'mafia' && monitorCovers(self.dist)) return { ok: false, why: '本区有监控覆盖' };
       return { ok: true };
     }
     case 'dash': {
@@ -2264,7 +2267,10 @@ function freeSources(c) {
     /* 「放下」只写**全名**，不写「马仔A（仔A）」那种全名＋简称（第 9 轮）。
        这一栏的按钮本来就窄，一件事写成两截读起来像两个人；
        日志里加简称是为了在一大段话里区分同名的，这里一次只有一个人。 */
-    out.push({ id: 'putdown', name: '放下 ' + onMe.map(x => x.name).join('、'), s: '放在当前地区' });
+    /* 带上 A／B（第 22 轮）：同一方有两个「巡警」时，按钮上只写「放下 巡警」分不出是谁。
+       这里**不补阵营** —— 它长在激活面板里，面板本来按阵营分开，缺的只是字母。
+       （`待办/下一步.md` 里那张验收表第 3 条：功能栏只需要区分 ABCD。） */
+    out.push({ id: 'putdown', name: '放下 ' + onMe.map(x => x.name + (tagLetter(x) ? ' ' + tagLetter(x) : '')).join('、'), s: '放在当前地区' });
     const at = jailOption(c, onMe[0]);          // 一次只扛得动一个人（和名片里同一句）
     if (at) out.push({ id: 'jail', name: '囚入' + at.bld,
       s: at.perm ? '进监狱＝淘汰出局' : '关进' + at.bld });

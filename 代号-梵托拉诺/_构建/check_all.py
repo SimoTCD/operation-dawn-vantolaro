@@ -948,6 +948,53 @@ def check_offacts(ui, tpl):
         fail('不可用动作', 'bindBtn() 没有「不可用 → 弹短提示」那一条')
 
 
+def check_whytips(ui, eng, txt, R):
+    """「哪里不成立」与「怎样才成立」是两句话（用户 2026-12-14 第 22 轮）。
+
+    以前副标题和点下去的短提示引的是**同一个** `ck.why` —— 同一句说两遍。
+    现在副标题留引擎那句短的，点下去弹 `actwhy.<id>` 那句「怎么才行」。
+    这条拦四件事：
+      ① 有人把 `whyTip()` 拆了、或让它退回副标题；
+      ② 新加动作没写 `actwhy`（会静默退回通用句，玩家读到一句废话）；
+      ③ 「放下／囚入」这类提示又变回不点名的说法（用户同轮第 3 条）；
+      ④ 「在地图上点」的流程里又弹会自己消失的短提示（横幅已经在说同一件事）。
+    """
+    if 'function whyTip(' not in ui or 'why.tip.join' not in ui:
+        fail('两句话', 'whyTip()／why.tip.join 不见了 —— 短提示会退回和副标题同一句')
+    keys = set(re.findall(r'^### (\S+)$', txt, re.M))
+    for k in ('why.tip.generic', 'why.tip.join', 'name.camp'):
+        if k not in keys:
+            fail('两句话', f'文案缺键 `{k}`')
+    for row in (R.get('panel') or []):
+        pid = row.get('id')
+        if pid and ('actwhy.' + pid) not in keys:
+            fail('两句话', f'动作 `{pid}` 没有 actwhy 文案 —— 点下去只会把副标题再说一遍')
+
+    # 「点名」：放下／囚入的三条提示都要带 {who}
+    for k in ('drop.ok', 'drop.ok.warn', 'drop.jail.ok'):
+        m = re.search(r'^### ' + re.escape(k) + r'\n(.*?)(?=\n### |\Z)', txt, re.S | re.M)
+        if not m:
+            fail('两句话', f'文案缺键 `{k}`')
+        elif '{who}' not in m.group(1):
+            fail('两句话', f'`{k}` 没写 {{who}} —— 同名多人时又分不出是谁')
+    if 'const idTxt' not in ui or 'name.camp' not in ui:
+        fail('两句话', 'idTxt() 不见了 —— 跨阵营同名（警方的私家侦探）会退回只写名字')
+    if 'tagLetter(x)' not in eng:
+        fail('两句话', '自由行为「放下 X」没带 A／B —— 同方两个同名角色分不出是谁')
+
+    # 横幅接管：三个「在地图上点」的入口进场都要收掉残留短提示，且不再弹新的
+    for fn in ('askTarget', 'askBuildingTarget', 'askDistrictTarget'):
+        i = ui.find('function ' + fn + '(')
+        if i < 0:
+            fail('两句话', f'找不到 {fn}()')
+        else:
+            body = ui[i:i + 900]
+            if 'hideTip()' not in body:
+                fail('两句话', f'{fn}() 没有 hideTip() —— 会带着倒计时和横幅并排出现')
+    if 'chase.tip' in keys:
+        fail('两句话', 'chase.tip 又回来了 —— 追击的提示由顶部横幅给，不要再弹短提示')
+
+
 def check_defaults(ui, txt):
     """默认值集中管理：PREFS 是唯一真源，RESET 读它的快照。
 
@@ -1020,6 +1067,7 @@ def main():
     check_defaults(ui, read(TXT))
     check_tip(tpl, ui)
     check_timetravel(ui)
+    check_whytips(ui, eng, read(TXT), R)
     check_offacts(ui, tpl)
     check_js_syntax(ROOT)
     check_js_globals(ui, eng)
@@ -1029,7 +1077,7 @@ def main():
     check_fresh()
 
     for sec in ('文案缺键', '动作面板', '附赠动作', '开局布置', '伤害类型', 'id', '旧名回潮', '相邻几何', '昼夜',
-                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '时光倒流', '不可用动作'):
+                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '时光倒流', '不可用动作', '两句话'):
         rows = [m for s, m in FAIL if s == sec] + [m for s, m in WARN if s == sec]
         if not rows:
             continue
