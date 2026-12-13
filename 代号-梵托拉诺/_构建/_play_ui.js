@@ -2050,14 +2050,26 @@ function goJail(c) {
      { label: L('drop.jail.go'), cls: 'primary', fn: go }]);
 }
 
+/* 放下一个人（第 21 轮）。
+   ★ 本区正好有一处**属于他阵营的牢**时，放下就等于「不关他」——
+     那是一个需要说一句的选择，所以提示写成「已放下 X（未将其囚禁）」。
+     不是二次确认（人已经放下了），是**事后的一句警告**：错过的那颗按钮还在旁边。
+   判据必须在 `putDown()` **之前**算：放下之后他就不再是「被扛着的人」，
+   `jailOption()` 也就不再成立（它要求目标失能／被扛）。 */
+function putDownNow(c) {
+  const onMe = S().chars.filter(x => x.st.carriedBy === c.id);
+  const who = onMe[0] || null;
+  const at = who ? E.jailOption(c, who) : null;
+  const r = E.putDown(c.id);
+  if (!r.ok) return tip(r.why);
+  if (at && who) tip(L('drop.ok.warn', { who: who.name }));
+  else tip(L('drop.ok'));
+  renderAll();
+}
+
 function bindPutDown(c) {
   const b = $('#do-drop');
-  if (b) b.onclick = () => {
-    const r = E.putDown(c.id);
-    if (!r.ok) return tip(r.why);
-    tip(L('drop.ok'));
-    renderAll();
-  };
+  if (b) b.onclick = () => putDownNow(c);
   const j = $('#do-jail');
   if (j) j.onclick = () => goJail(c);
 }
@@ -2077,10 +2089,13 @@ function freeBox(c) {
     + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-drop"/></svg>';
   return `<div class="sec" style="margin-top:10px;padding-top:9px">
       <div class="sech">${L('side.free')}</div>
-      <div class="acts acts3">${list.map(b => `<button class="abtn" data-free="${esc(b.id)}"
-        ${b.ok === false ? 'disabled' : ''} title="${esc(b.ok === false ? (b.why || '') : (b.s || ''))}">
+      <div class="acts acts3">${list.map(b => {
+        const off = b.ok === false;
+        return `<button class="abtn${off ? ' dis' : ''}" data-free="${esc(b.id)}"${off
+          ? ` aria-disabled="true" data-why="${esc(b.why || L('act.off.why'))}"` : ''} title="${esc(off ? (b.why || '') : (b.s || ''))}">
         <span class="t">${(FREE_BTN_ICON && b.id === 'dropitem') ? ico : ''}${esc(b.name)}</span><span class="s">${
-          hintTxt(b.ok === false ? (b.why || '—') : b.s)}</span></button>`).join('')}</div>
+          hintTxt(off ? (b.why || '—') : b.s)}</span></button>`;
+      }).join('')}</div>
     </div>`;
 }
 
@@ -2095,12 +2110,7 @@ function clickFree(id, c) {
     if (!c.held.length) return toast(L(PICK_NONE.drop));
     return pickStart('drop', c);
   }
-  if (id === 'putdown') {
-    const r = E.free('putdown');
-    if (!r.ok) return tip(r.why);
-    tip(L('drop.ok'));
-    return renderAll();
-  }
+  if (id === 'putdown') return putDownNow(c);
   if (id === 'jail') return goJail(c);
 }
 
@@ -2621,8 +2631,15 @@ function renderActing(c) {
     const used = s.act.action && !E.isOverdraft();
     /* 副标题折两行也会被极长的文案顶掉，所以把**完整那句**挂到 title 上：
        鼠标停一下就看得全，不用去猜省略号后面是什么。 */
-    const sub = ck.ok ? (used ? '已用过' : shortHint(n)) : (ck.why || '');
-    return `<button class="abtn" data-act="${esc(n)}" ${(ck.ok && !used) ? '' : 'disabled'} title="${esc(sub.replace(/<br\s*\/?>|\\n/g, ' '))}">
+    const sub = ck.ok ? (used ? L('act.used.short') : shortHint(n)) : (ck.why || '');
+    /* 为什么现在做不了 —— 点了会弹这条（第 21 轮）。
+       和按钮上那行小字是**同一句话**，只是短提示框不会被两行截断。 */
+    const why = ck.ok
+      ? (used ? L('act.used.why') : '')
+      : (ck.why || L('act.off.why'));
+    const ok = ck.ok && !used;
+    return `<button class="abtn${ok ? '' : ' dis'}" data-act="${esc(n)}"${ok ? ''
+      : ` aria-disabled="true" data-why="${esc(why)}"`} title="${esc(sub.replace(/<br\s*\/?>|\\n/g, ' '))}">
       <span class="t">${esc(actLabel(n))}${keyBadge(n)}</span><span class="s">${hintTxt(sub)}</span></button>`;
   }).join('');
 
@@ -2663,10 +2680,15 @@ function renderActing(c) {
     </div>
     <div class="sec" style="margin-top:10px;padding-top:9px">
       <div class="sech">${L('side.bonus')} · ${s.act.bonus ? '已用' : '可用'}</div>
-      <div class="acts">${bs.map(b => `<button class="abtn" data-bonus="${b.id}"
-        ${((s.act.bonus && !E.isOverdraft()) || b.ok === false) ? 'disabled' : ''} title="${esc(b.ok === false ? (b.why || '') : (b.s || ''))}">
+      <div class="acts">${bs.map(b => {
+        const off = (s.act.bonus && !E.isOverdraft()) || b.ok === false;
+        const why = b.ok === false ? (b.why || L('act.off.why'))
+          : L('act.bonus.used.why');
+        return `<button class="abtn${off ? ' dis' : ''}" data-bonus="${b.id}"${off
+          ? ` aria-disabled="true" data-why="${esc(why)}"` : ''} title="${esc(b.ok === false ? (b.why || '') : (b.s || ''))}">
         <span class="t">${esc(b.name)}</span><span class="s">${
-          hintTxt(b.ok === false ? (b.why || '—') : b.s)}</span></button>`).join('')}</div>
+          hintTxt(b.ok === false ? (b.why || '—') : b.s)}</span></button>`;
+      }).join('')}</div>
     </div>
     ${freeBox(c)}
     <div class="bigrow" style="margin-top:10px">
@@ -2677,11 +2699,18 @@ function renderActing(c) {
       ${L('side.foot')}
     </div>`;
 
-  $('#detail').querySelectorAll('[data-act]').forEach(b => { b.onclick = () => clickAction(b.dataset.act); });
-  $('#detail').querySelectorAll('[data-bonus]').forEach(b => { b.onclick = () => clickBonus(b.dataset.bonus); });
-  $('#detail').querySelectorAll('[data-free]').forEach(b => {
-    b.onclick = () => clickFree(b.dataset.free, c);
-  });
+  /* 点了不可用的动作 → 弹一条短提示说「为什么现在做不了」（第 21 轮）。
+     以前这些按钮带 `disabled`，浏览器连 click 都不派发，玩家只能盯着那行灰字猜。
+     判据只看 aria-disabled，不看 class —— 类名是给样式用的，语义只有一份。 */
+  const bindBtn = (b, act) => {
+    b.onclick = () => {
+      if (b.getAttribute('aria-disabled') === 'true') return tip(b.dataset.why || L('act.off.why'));
+      act();
+    };
+  };
+  $('#detail').querySelectorAll('[data-act]').forEach(b => bindBtn(b, () => clickAction(b.dataset.act)));
+  $('#detail').querySelectorAll('[data-bonus]').forEach(b => bindBtn(b, () => clickBonus(b.dataset.bonus)));
+  $('#detail').querySelectorAll('[data-free]').forEach(b => bindBtn(b, () => clickFree(b.dataset.free, c)));
   bindTags($('#detail'));
   bindHeld($('#detail'), c);
   /* 撤销／重做一律走 clearUIOnTimeTravel：只 `renderAll()` 会把上一次的

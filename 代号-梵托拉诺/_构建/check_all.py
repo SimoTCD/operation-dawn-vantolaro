@@ -750,7 +750,9 @@ SCATTER_CAP = {
     # 361 → 357（v1.6.31）：状态位置改认 `posKind`（badge/line/both/name），
     #                  三处中文比较（'徽章' / '状态行' / '两者'）换成了 ASCII ——
     #                  这是**为读表而减**，不是删文案。
-    '_play_ui.js': 357,
+    # 357 → 356（v1.6.34，第 21 轮）：`已用过` 这三个字搬进 文案/界面.md 的
+    #   `act.used.short` —— 它现在还要在短提示里用一份（act.used.why），写两遍就会走样。
+    '_play_ui.js': 356,
     # 493 → 499（v1.6.0）：假证件「出示了假证件」、搜查「一个人也没搜出来」、
     # 以及「手上放不下（最多 3 件非一次性物品）」这类新规则自带的日志。
     # 499 → 503（v1.6.2）：淘汰那条规则的日志（「已被淘汰，无法监视」「手上空了」）。
@@ -923,6 +925,29 @@ def check_timetravel(ui):
             fail('时光倒流', f'{what}那一路（第 {line} 行）没有调 clearUIOnTimeTravel()')
 
 
+def check_offacts(ui, tpl):
+    """不可用的动作按钮：**看得清** ＋ **点得动**（用户 2026-12-13 第 21 轮）。
+
+    以前是 `disabled` 属性 ＋ `opacity:.26`。两件事一起坏：
+      · 文字（动作名、以及「为什么不能做」那行）在 .26 下读不出来；
+      · `disabled` 的按钮浏览器**不派发 click**，玩家点了没反应，只能猜。
+    现在改成 `aria-disabled` ＋ `.dis` 类：按钮可点可聚焦，点下去弹短提示。
+    这条只拦「有人图省事改回 disabled」和「改回了 disabled、`.dis` 样式却留着」。
+    """
+    if '.abtn:disabled' in tpl or '.abtn.dis' not in tpl:
+        fail('不可用动作', '动作按钮又用回 `:disabled` 了 —— 那样点不动，'
+                          '玩家只能盯着灰字猜原因（应保留 `.abtn.dis`）')
+    if 'aria-disabled="true"' not in ui or 'data-why=' not in ui:
+        fail('不可用动作', '按钮上没有 aria-disabled／data-why —— 点了说不出「为什么现在做不了」')
+    i = ui.find('const bindBtn = ')
+    if i < 0:
+        return fail('不可用动作', '找不到 bindBtn() —— 三个按钮组各自绑 click 的时代，'
+                                  '总有一组会漏掉「不可用」这条判据')
+    body = ui[i:i + 700]
+    if "getAttribute('aria-disabled')" not in body or 'tip(' not in body:
+        fail('不可用动作', 'bindBtn() 没有「不可用 → 弹短提示」那一条')
+
+
 def check_defaults(ui, txt):
     """默认值集中管理：PREFS 是唯一真源，RESET 读它的快照。
 
@@ -995,6 +1020,7 @@ def main():
     check_defaults(ui, read(TXT))
     check_tip(tpl, ui)
     check_timetravel(ui)
+    check_offacts(ui, tpl)
     check_js_syntax(ROOT)
     check_js_globals(ui, eng)
     check_text_scatter(ROOT)
@@ -1003,7 +1029,7 @@ def main():
     check_fresh()
 
     for sec in ('文案缺键', '动作面板', '附赠动作', '开局布置', '伤害类型', 'id', '旧名回潮', '相邻几何', '昼夜',
-                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '时光倒流'):
+                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '时光倒流', '不可用动作'):
         rows = [m for s, m in FAIL if s == sec] + [m for s, m in WARN if s == sec]
         if not rows:
             continue
