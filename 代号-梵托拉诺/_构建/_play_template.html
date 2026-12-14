@@ -2017,16 +2017,17 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
 .tipbox .x:hover{color:var(--c-ui-text);background:var(--c-ui-hover)}
 .tipbox .x svg{width:11px;height:11px}
 /* （原来的 .tbtns / .tb-btn 已随「确定／取消」一起删掉） */
-/* 进度条（第 2-1 轮起**不可见**，但计时照旧）：`display:none` 只拿走像素，
-   `tip()` 里那条 setTimeout 仍然按时收场。为什么留一个看不见的进度条、
-   而不是把逻辑删掉：它以后可能还要用（比如真正的限时确认），
-   而删掉之后「为什么提示会自己消失」就没有一处记录了。 */
+/* 进度条（第 2-2 轮起**按场合出现**）：`tip()` 传了 `bar:true` 才画 ——
+   那是「它真的在倒计时」的两种场合（预览时长、等你再按一次键）。
+   其余场合（「本区没有可见的敌人」「已放下谁」）它不画：
+   一条跟着倒计时走的话，会被读成「限时作答」（用户第一轮体感实测的原话）。
+   计时本身从来不靠这条像素：`tip()` 里那条 setTimeout 才是唯一的钟。 */
 .tipbox .pbar{
-  display:none;
   position:absolute;left:1px;bottom:1px;height:2px;width:calc(100% - 2px);
   background:var(--c-ui-focus);opacity:.42;border-radius:0 0 2px 2px;
   transform-origin:left center;transform:scaleX(1);
 }
+.tipbox.nobar .pbar{display:none}
 
 /* ── 设置面板的分页 ──
    现在是「设置 / 调试功能」两页。以后还要往里加（比如「外观」「数据」），

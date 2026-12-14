@@ -982,11 +982,11 @@ function damage(target, amount, type, opts) {
      死因写「生命值为 0 时受到伤害」而不是「补刀」——「补刀」是俗称，
      规则里没有这个动作（用户 2026-12-12 第 19 轮的话）。 */
   if (hit && (before === 0 || target.st.down)) {
-    kill(target, `${lethal}致命·生命值为 0 时受到伤害`);
+    kill(target, `${lethal}致命·生命值为 0 时受到伤害`, by.camp);
     return { real, hit, killed: true };
   }
   if (target.hp === 0 && dmg > 0) {
-    if (lethal === '高') kill(target, '高致命');
+    if (lethal === '高') kill(target, '高致命', by.camp);
     else {
       downed(target);
       if (lethal === '中') dying(target);
@@ -1063,11 +1063,30 @@ function outOfPlay(c, why) {
   c.cuffedBy = null;
 }
 
-function kill(c, why) {
+/* 死者的账（第 2-2 轮补上）：规则书 §10.4 一直写着这两条，
+   常量表里也一直有 `killOpinion` / `ransomExtra` 两格 —— 但**没有一行代码读它们**。
+   用户第一次体感实测就撞上了：马仔流血死掉，支持度一分没动
+   （`#83`，对局日志里看得一清二楚）。
+
+   · **击毙**：警方杀死一个黑方角色 → 支持度 +（`killOpinion`，任何方式，含补刀）。
+   · **撕票**：死者当时**被囚禁** → 再 +（`ransomExtra`，向警方）。
+     「杀囚犯比杀警察更难看」——所以那 +1 不看是谁动的手。
+
+   「谁杀的」分两种情形：
+     ① 有一记**打在身上的最后一下**（`damage()` 把出手方传进来）→ 就是它；
+     ② 没有出手人（失血／濒死倒计时走完、自爆）→ 沿用**最后一次伤害**的来源
+        （`lastBy.camp`）—— 流血而死是那一枪的后果，账不该凭空消失。
+   撕票只认 ①：人在牢里流血死掉，不是谁「撕」了他。 */
+function kill(c, why, bySide) {
   if (c.st.dead) return;
+  const wasJailed = !!c.st.jailed;                 // 关着的人：出局时会把这面旗清掉
+  const explicit = bySide != null;
+  const killer = explicit ? bySide : ((c.lastBy && c.lastBy.camp) || null);
   c.st.dead = true;
   log('rule', `🪦 <u>${NM(c)} 死亡</u>（${why}）`);
   outOfPlay(c, '淘汰');
+  if (c.side === 'mafia' && killer === 'police') opinion(C.killOpinion, `击毙 ${NM(c)}`);
+  if (explicit && wasJailed) opinion(C.ransomExtra, `撕票 ${NM(c)}（杀死被囚禁者）`);
   /* 尸体不在牢里：囚禁登记一起撤，否则监狱里会一直躺着一具尸体。 */
   c.st.jailed = false; c.jailDist = null; c.jailer = null;
   S.jail = (S.jail || []).filter(j => j.id !== c.id);
@@ -2000,7 +2019,7 @@ function performRaw(name, p) {
         blood(n, `自爆波及到了 ${c.dist} 的平民（该区还剩 ${emptyCap} 格空舆论容量，血债额外增长了 ${n} 格）`);
       }
       consume(c, '炸药');
-      kill(c, '引爆了炸药，自爆身亡');
+      kill(c, '引爆了炸药，自爆身亡', c.side);
       break;
     }
 
@@ -2234,9 +2253,22 @@ function bonusSources(c) {
     out.push({ id: 'userope', name: '使用绳索', s: has ? '制伏同区失能敌人' : '没有绳索了',
       ok: has, why: '没有绳索了' });
   }
-  if (S.act && S.act.searchPool && S.act.searchPool.length && c.id === S.act.id)
+  /* 人走光了就不再列这颗按钮 —— 留着它只会让人点进去看一句「没有目标」。 */
+  if (c.id === (S.act && S.act.id) && chaseTargets(c).length)
     out.push({ id: 'chase', name: '搜查后追击', s: '攻击或制伏' });
   return out;
+}
+
+/* 搜查后追击的**合法目标**（第 2-2 轮实测）。
+   用户的原话：搜出两个人（其中一个是教父），教父发动能力转移走了，
+   点「搜查后追击」却还写着「2 个合法目标」。
+   真因：界面直接拿 `S.act.searchPool` 用，而那份名单是**搜的那一刻**拍的照 ——
+   之后谁走了、谁死了，它都不会自己变。
+   现在只有两条判据（引擎管得了的两条）：**还活着、还在同一个区**。
+   「看不看得见」是玩家视角的事，由界面在 `visOf()` 那一层补 —— 引擎不替谁隐瞒。 */
+function chaseTargets(c) {
+  const ids = (S.act && S.act.searchPool) || [];
+  return ids.map(byId).filter(t => t && c && t.id !== c.id && alive(t) && t.dist === c.dist);
 }
 
 /* ─────────────────────── 自由行为（v1.6.17） ───────────────────────
@@ -2431,8 +2463,12 @@ function bonusRaw(id, p) {
       break;
     }
     case 'chase': {
+      /* 第 2-2 轮：追击只对「搜出时在同一区、现在还在同一区」的人成立。
+         他走了（教父把自己变回暗置再挪一步）就不再是这次搜查的战果。
+         三条并成一句：引擎里的中文是**只降不升**的闸门，为一句防御性提示
+         去顶基线不值得；界面那边有更准的一句（`chase.none`）。 */
       const t = byId(p.target);
-      if (!t) return bad('无合法目标');
+      if (!t || !alive(t) || t.dist !== c.dist) return bad('无合法目标');
       if (p.mode === 'attack') {
         // 追击就是一次攻击 —— 手上有什么就用什么，不然「带枪去追」等于白带
         const atk = p.atk || { n: '近身攻击', dmg: 1, lth: '低', type: '无类型' };
@@ -2607,7 +2643,7 @@ global.E = {
   capLeft, capFull, totalCap, totalUsed,
   DIST, ORDER, SPECIAL, SKYNET, check, log, reveal, hide, fmtS,
   /* 结算 */
-  damage, normSrc, CAMP_CN, stun, downed, kill, onKilledBy, blood, opinion, useCap, freeCap, trigger, queuePending, hasPending, spawnSWAT, reportAt, imprison, jailOption, jailAt, takeFromCell, canDismount, dismountables, dismount,
+  damage, normSrc, CAMP_CN, stun, downed, kill, onKilledBy, blood, opinion, useCap, freeCap, trigger, queuePending, hasPending, spawnSWAT, reportAt, imprison, jailOption, jailAt, takeFromCell, canDismount, dismountables, dismount, chaseTargets,
   /* 物品 */
   def, slotOf, isWeapon, isGun, isShotgun, isLongGun, weaponUses, lethalOf, armorDur,
   atkRange, atkReach,

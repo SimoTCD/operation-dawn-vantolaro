@@ -1360,6 +1360,15 @@ function paintedNow() {
   return out;
 }
 
+/* 「这一次是一次跨了几格的移动」——给动画用的路线（第 2-2 轮）。
+   用户实测：**一次走两步**（疾行）时，棋子的动画不对。真因很直白：
+   `moveTo()` 是一格一格调 `E.move()` 的，但**只重画一次**；而插值只拿
+   「重画前画在哪」和「重画后该在哪」两个点 —— 于是两格的距离被画成一条直线，
+   棋子从 A 直接飞过中间那个区落到 C，看起来像瞬移，也看不出「他是绕过去的」。
+   这里记下路线（起点区 ＋ 每一格），`animTokens()` 沿折线插值。
+   只影响**画**：位置、日志、规则全在引擎那边，一格一格走。 */
+let ROUTE_ANIM = {};
+
 function animTokens(painted) {
   if (TOKANIM) { cancelAnimationFrame(TOKANIM); TOKANIM = 0; }
   const g = $('#tokens');
@@ -1370,9 +1379,17 @@ function animTokens(painted) {
   painted = painted || { tok: {}, cd: {} };
   Object.keys(TOKPOS).forEach(id => {
     const a = painted.tok[id], b = TOKPOS[id];
+    /* 路线要**在这一轮就取走**（不管后面走不走这条动画）：
+       以前是在「决定画」之后才取，于是一条不画的路线会留在表里，
+       被下一次移动拿去用 —— 表现就是「走一格却绕了一大圈」。 */
+    const route = ROUTE_ANIM[id];
+    delete ROUTE_ANIM[id];
     if (!a || !b) return;
     const dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
-    if (dist < 2 || dist > 420) return;
+    /* 「跳太远就不插值」是给**出生／瞬移**留的：那种情况两点之间没有路。
+       一次走两格本来就会跨很远（实测 车站→渔市 超过这个上限），
+       所以只要手上有路线，就不再按直线距离否掉它。 */
+    if (dist < 2 || (dist > 420 && !(route && route.length > 2))) return;
     const el = g.querySelector(`.tk[data-id="${id}"]`);
     if (!el) return;
     /* 只替换 translate 那一段，留住后面的 scale()（目标缩放 U3 写在属性里） */
@@ -1382,7 +1399,24 @@ function animTokens(painted) {
     const nodes = cdLayer ? [...cdLayer.querySelectorAll(`[data-cd="${id}"]`)] : [];
     const cds = nodes.map((n, i) => (offs[i] ? Object.assign({ n, kind: n.tagName.toLowerCase() === 'g' ? 'g' : 't' }, offs[i]) : null))
       .filter(Boolean);
-    moves.push({ el, a, b, tail, cds });
+    /* 折线：起点用**画面上那个点**（不是区中心 —— 一个区里站着好几个人时，
+       每个人的格位都不一样），途经点用区中心（那是唯一已知的坐标），
+       终点同样用画面上的点。这样中途不会「跳一下」。 */
+    let pts = [[a[0], a[1]], [b[0], b[1]]];
+    if (route && route.length > 2) {
+      const mid = route.slice(1, -1).map(k => {
+        const d = E.DIST[k];
+        return d ? [d.x, d.y] : null;
+      }).filter(Boolean);
+      pts = [[a[0], a[1]]].concat(mid, [[b[0], b[1]]]);
+    }
+    const seg = [], tot = [];
+    let sum = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      seg.push(L); sum += L; tot.push(sum);
+    }
+    moves.push({ el, a, b, tail, cds, pts, seg, tot, len: sum || 1 });
   });
   if (!moves.length) { if (lk) lk.classList.remove('lk-hold'); return; }
 
@@ -1401,14 +1435,30 @@ function animTokens(painted) {
   /* 先**同步**摆回起点：不然新 DOM 会先在终点闪一帧，再跳回起点开始走。 */
   moves.forEach(m => place(m, m.a[0], m.a[1]));
 
-  const t0 = performance.now(), DUR = 240;
+  /* 走两格就走久一点：整段还是同一条缓动曲线，只是总时间按格数加。
+     不给每格单独 240ms —— 那会让「一次疾行」看着像两次分开的移动。 */
+  const segMax = moves.reduce((n, m) => Math.max(n, m.pts.length - 1), 1);
+  const t0 = performance.now(), DUR = 240 + 120 * (segMax - 1);
+  /* 折线上「走了 k（0…1）那么远」的那个点：按**长度**分，不按格数 ——
+     长的一格自然走得久，短的那格不会突然窜过去。 */
+  const pointOn = (m, k) => {
+    const want = m.len * k;
+    for (let i = 0; i < m.seg.length; i++) {
+      if (want <= m.tot[i] || i === m.seg.length - 1) {
+        const base = i ? m.tot[i - 1] : 0;
+        const f = m.seg[i] ? Math.min(1, Math.max(0, (want - base) / m.seg[i])) : 1;
+        return [m.pts[i][0] + (m.pts[i + 1][0] - m.pts[i][0]) * f,
+                m.pts[i][1] + (m.pts[i + 1][1] - m.pts[i][1]) * f];
+      }
+    }
+    return m.pts[m.pts.length - 1];
+  };
   const step = (now) => {
     /* rAF 给的时间戳是**这一帧的开始**，可能比刚才的 performance.now() 还早 ——
        不夹到 0 的话第一帧会算出负进度，棋子先往回退一下。 */
     const t = Math.min(1, Math.max(0, (now - t0) / DUR));
     const k = 1 - Math.pow(1 - t, 3);          // ease-out：起步快、落位稳
-    moves.forEach(m => place(m, m.a[0] + (m.b[0] - m.a[0]) * k,
-                                m.a[1] + (m.b[1] - m.a[1]) * k));
+    moves.forEach(m => { const p = pointOn(m, k); place(m, p[0], p[1]); });
     if (t < 1) { TOKANIM = requestAnimationFrame(step); return; }
     TOKANIM = 0;
     moves.forEach(m => place(m, m.b[0], m.b[1]));
@@ -1768,6 +1818,20 @@ function stateList(c) {
 function stateTags(c) {
   return stateList(c).map(x => stTag(x.id, c, x.dim));
 }
+/* ⛔ **停用中**：名片上原本还有一行「状态」文字（每段可点）。第 2-1 轮把它并进了
+   徽章栏（用户：「我略微倾向于仅保留徽章栏」），于是它再没有被调用。
+   ★ 第 2-2 轮用户定的规矩：**能禁用就别删**（「注释掉也比直接删掉强」）——
+   所以这段代码留在这儿，一行都不删，只是没有调用点。
+   想把它加回来：在 `charCard()` 里徽章那一排后面补回一行 `.kv`（键名「状态」、
+   值取本函数的返回值），**同时把徽章那一排去掉** —— 两处都画就是同一件事说两遍
+   （这正是当初合并它们的原因）。体检「状态一排」会在有人重新调用它时点名。 */
+function stateLineHTML(c) {
+  const segs = stateList(c);
+  if (!segs.length) return '';
+  return segs.map(x => `<span class="stlnk" data-st="${esc(x.id)}" data-cid="${esc(c.id)}">${
+    esc(stFill((ST_DEF[x.id] || {}).line || (ST_DEF[x.id] || {}).badge || (ST_DEF[x.id] || {}).name || '', c, x.id))
+  }</span>`).join(' · ');
+}
 /* 文字摘要（功能栏那一行、日志、导出、调试页都读它）。
    跟徽章栏同一份清单 —— 所以「看到的」和「读到的」永远一致。 */
 function statusText(c) {
@@ -2039,12 +2103,19 @@ function goJail(c) {
     tip(L('drop.jail.ok', { where: at.bld, who: idTxt(onMe[0]) }));
     renderAll();
   };
-  /* 监狱是终局动作（人直接淘汰），给一次确认；看守所／窝点能救回来，不拦。 */
-  if (!at.perm) return go();
-  dlg(L('drop.jail', { where: at.bld }),
-    `<b>${esc(idTxt(onMe[0]))}</b> 将被关进${esc(at.bld)}并<b>淘汰出局</b> —— 关进去就再也救不回来了。`,
+  /* ★ 第 2-2 轮：**一律先弹窗**。用户的要求是「按快捷键时本身无需二次确认，
+     让囚入这一行为自己的弹窗提供二次确认」——也就是说这个窗就是那道闸，
+     进牢房（淘汰，救不回来）和进看守所／窝点（还能劫狱）都要问一句，
+     只是问法不同：前者把「淘汰」写进正文，后者说明「还救得回来」。
+     键位交给 `dlg()` 写一次（`keys`）＋ `DLG_K.hot` 让 I 也能确认 ——
+     和休养（R）完全同一套路。 */
+  const body = L(at.perm ? 'drop.jail.body.perm' : 'drop.jail.body',
+    { who: esc(idTxt(onMe[0])), where: esc(at.bld) });
+  dlg(L('drop.jail', { where: at.bld }), body,
     [{ label: L('dlg.cancel'), cls: 'ghost', fn: closeDlg },
-     { label: L('drop.jail.go'), cls: 'primary', fn: go }]);
+     { label: L('drop.jail.go'), cls: 'primary', fn: go, keys: 'I 或 Enter' }]);
+  /* I 是这颗按钮的第二个键：`DLG_K.hot` 由 dlg 的按键层认（见 dlgKey）。 */
+  DLG_K.hot = { k: 'i', fn: go };
 }
 
 /* 放下一个人（第 21 轮）。
@@ -2093,7 +2164,7 @@ function freeBox(c) {
         const off = b.ok === false;
         return `<button class="abtn${off ? ' dis' : ''}" data-free="${esc(b.id)}"${off
           ? ` aria-disabled="true" data-why="${esc(whyTip(b.id, b.why || L('act.off.why'), b.name))}"` : ''} title="${esc(off ? (b.why || '') : (b.s || ''))}">
-        <span class="t">${(FREE_BTN_ICON && b.id === 'dropitem') ? ico : ''}${esc(b.name)}</span><span class="s">${
+        <span class="t">${(FREE_BTN_ICON && b.id === 'dropitem') ? ico : ''}${esc(b.name)}${keyBadge(b.id)}</span><span class="s">${
           hintTxt(off ? (b.why || '—') : b.s)}</span></button>`;
       }).join('')}</div>
     </div>`;
@@ -3214,7 +3285,22 @@ function hideTip() {
   if (f) f();
 }
 
-function tip(msg, ms, onClose) {
+/* tip(msg, opt) —— opt 可以是旧写法的一个毫秒数，也可以是：
+     { ms, onClose, bar, label }
+   ★ 第 2-2 轮（用户第一次体感实测后定的两条，都在这一个函数里）：
+
+   ① **倒计时条只在「它真的在倒计时」时露出来** —— 也就是两种场合：
+      「预览这条提示会亮多久」（设置里那一颗试演），和「等你再按一次键，
+      超时就作废」（二次确认）。其余场合它只是一句会自己走开的话：
+      把「还剩多久」画出来，会被读成「限时作答」——用户实测时就是这么误读的。
+      → 默认 `bar:false`，那两处显式传 `bar:true`。
+
+   ② **「提示：」只在「提醒／警告」的时候加**（「正在通过附赠动作…进行攻击」）。
+      「为什么这个动作不能点」和「刚才做了什么」都不加 —— 它们本身就是答案，
+      前面再顶一个「提示：」只是多两个字（用户原话：「否则显得多余」）。
+      → 默认 `label:false`，提醒类显式传 `label:true`。 */
+function tip(msg, opt) {
+  const o = (typeof opt === 'number') ? { ms: opt } : (opt || {});
   const box = $('#tipbox'), tx = $('#tip-msg'), bar = $('#tip-bar');
   if (!box || !tx) return;
   syncTopH();               // 纵向位置跟着顶栏的真实高度走（见上面的注释）
@@ -3222,22 +3308,22 @@ function tip(msg, ms, onClose) {
      以前这里还挂过「确定／取消」两颗按钮做二次确认 —— 去掉了：
      能用鼠标的时候，玩家直接去右边栏点动作就好，凭两颗按钮再确认一遍
      既难看也多余。二次确认改由**再按一次同一个快捷键**完成。 */
-  /* 「提示：」是**标签**，不是文案的一部分（第 2-1 轮）。
-     加它的理由：短提示和顶部横幅同时出现时（点「搜查后追击」、用附赠动作攻击、
-     急救员急救…），一条会自己消失的浮窗读起来像「限时作答」。前面明写「提示：」，
-     加上倒计时条已隐藏，两件事一起说清「这只是一句话」。 */
-  tx.innerHTML = `<span class="lb">${esc(L('tip.label'))}</span>` + rich(msg);
+  tx.innerHTML = (o.label === true
+    ? `<span class="lb">${esc(L('tip.label'))}</span>` : '') + rich(msg);
+  box.classList.toggle('nobar', o.bar !== true);
   box.hidden = false;
-  const life = Math.max(500, ms || PREFS.tipMs || PREFS_DEFAULT.tipMs);
-  /* 进度条仍在走，但**不可见**（CSS 里 display:none）。留着它是因为
-     「这条提示什么时候自己走」只有这一处记录；哪天真要限时确认，摘掉一行就好。 */
-  bar.style.transition = 'none';
-  bar.style.transform = 'scaleX(1)';
-  void bar.offsetWidth;
-  bar.style.transition = `transform ${life}ms linear`;
-  bar.style.transform = 'scaleX(0)';
+  const life = Math.max(500, o.ms || PREFS.tipMs || PREFS_DEFAULT.tipMs);
+  /* 进度条：走不走、看不看得见，都听 `bar` 的。计时本身始终由下面的 setTimeout
+     负责 —— 关掉进度条不会让提示多留一秒。 */
+  if (o.bar === true) {
+    bar.style.transition = 'none';
+    bar.style.transform = 'scaleX(1)';
+    void bar.offsetWidth;
+    bar.style.transition = `transform ${life}ms linear`;
+    bar.style.transform = 'scaleX(0)';
+  }
   requestAnimationFrame(() => box.classList.add('in'));
-  TIP_CLOSE = onClose || null;
+  TIP_CLOSE = o.onClose || null;
   clearTimeout(TIP_T);
   TIP_T = setTimeout(hideTip, life);
 }
@@ -3253,9 +3339,13 @@ function bindTipClose() {
    超过两行的字，眼睛来不及在倒计时里读完，那还不如给一个要按「知道了」的弹窗。 */
 const TOAST_BIG = 42;
 
-function toast(msg, forceBig) {
+/* toast(msg, opt)：opt 传 true ＝ 老写法「不管多短都弹窗」；
+   传对象 ＝ { big, bar, label }，后两个原样交给 tip()（见 tip 的注释）。
+   传对象但没写 big 时，仍然按字数分流 —— 分流规则只有这一处。 */
+function toast(msg, opt) {
   const s = String(msg || '');
-  if (!forceBig && s.length <= TOAST_BIG) return tip(s);
+  const o = (opt === true) ? { big: true } : (opt || {});
+  if (!o.big && s.length <= TOAST_BIG) return tip(s, o);
   dlg(L('dlg.err'), `<b>${rich(s)}</b>`, [{ label: L('dlg.ok'), cls: 'primary', fn: closeDlg }]);
 }
 
@@ -3788,8 +3878,13 @@ function clickBonus(id) {
   if (id === 'firstaid-bonusaction') return chooseTarget(c, S().chars.filter(x => x.dist === c.dist && x.st.down), 'firstaid', (tid) => run(() => E.bonus('firstaid-bonusaction', { target: tid })));
   if (id === 'userope') return chooseTarget(c, S().chars.filter(x => x.dist === c.dist && x.side !== c.side && E.alive(x) && E.disabled(x) && !x.st.restraint), '使用绳索', (tid) => run(() => E.bonus('userope', { target: tid })));
   if (id === 'chase') {
-    const pool = (S().act.searchPool || []).map(x => E.byId(x)).filter(Boolean);
-    if (!pool.length) return abortAct('没有搜到任何人');
+    /* ★ 第 2-2 轮（用户实测）：搜出两个人，教父把能力用掉、挪走了，
+       横幅却还写着「2 个合法目标」。真因是这份名单用的是**搜的那一刻**的快照。
+       现在问引擎要当下的合法目标（同区、活着），再按**玩家视角**剔掉看不见的
+       —— 教父把自己变回暗置之后，在警方眼里他就是一枚不存在的棋子，
+       不该被点、也不该被数进去。 */
+    const pool = (E.chaseTargets(c) || []).filter(t => visOf(t) !== 'ghost');
+    if (!pool.length) return abortAct(L('chase.none'));
     /* 追击的制伏和普通制伏同一套前提：手上得有束具。
        这不是「抓到现行就自动铐上」——谈判专家搜出人也铐不走，
        他的入口只有「谈判」，而谈判要求目标先明置。 */
@@ -4569,6 +4664,9 @@ function moveTo(k) {
   const route = [];
   let cur = k;
   while (cur && cur !== c.dist) { route.unshift(cur); cur = MOVE.path.get(cur); }
+  /* 登记这一次走了哪几格（见 ROUTE_ANIM 的注释）：一格也不用登记，
+     那种情况两条基准点就够，插值本来就是对的。 */
+  if (route.length > 1) ROUTE_ANIM[c.id] = [c.dist].concat(route);
   for (const step of route) {
     if (!E.move(c.id, step)) break;
     if (anyPending()) { MOVE = null; renderAll(); return; }  // renderAll 会接手 pending
@@ -5097,6 +5195,10 @@ const KEYMAP = {
   useitem:   { k: ['t'] },                 // Tool
   rescue:    { k: ['r'] },                 // Rescue
   alert:     { k: ['g'], ask: true },      // Guard
+  /* I ＝ 囚入（Imprison，第 2-2 轮用户点名）。它不在动作面板上 ——
+     它是**自由行为**那一栏里的一颗（扛着人、且本区有属于自己阵营的牢时才出现），
+     但照样进这张表：设置里的键位表是从这张表生成的，漏了她就没有一处记载。 */
+  jail:      { k: ['i'] },
   /* 「移动」不是动作面板上的一条动作（它有自己的按钮 #do-move），
      但它**是一个快捷键**，所以照样进这张表 —— 不然「设置 › 按键」里的
      键位表会漏掉它（2026-12-08 实测：就是漏了这一条）。 */
@@ -5170,10 +5272,13 @@ function keyAsk(kLab, text, fn, act, keys) {
      只收三个（msg, ms, onClose）—— 于是它每次都被丢掉：提示自己走完以后
      CFM 没清、那一格绿也没还，界面停在一个「还在等你确认」的样子上。
      键盘再按同一个键时靠时间戳兜住了，所以平时只是看着脏，不是死锁。 */
-  tip(text, ASK_MS, () => {
+  /* 这是「倒计时条该露出来」的第一个场合：**它真的在倒计时** ——
+     2 秒内不按，这次操作作废；条走到头就是那一刻。
+     「提示：」也在这里加：它确实是在提醒你「还要按一下」。 */
+  tip(text, { ms: ASK_MS, bar: true, label: true, onClose: () => {
     /* 自己消失（或点了叉号）：这次操作作废。代次对不上说明已经被换掉/取消了。 */
     if (CFM.gen === gen) { CFM = { key: '', keys: [], fn: null, t: 0, gen: 0, act: null, at: 0 }; paintHold(); }
-  });
+  } });
 }
 
 /* 按某个动作按钮（不绕过它自己的可用性判断 —— 键盘和鼠标必须同一套规则）。
@@ -5211,7 +5316,8 @@ function strikePaths(c, id) {
 }
 
 function chaseSubdue(c) {
-  const pool = S().chars.filter(t => (S().act.searchPool || []).includes(t.id) && E.disabled(t));
+  /* 同一份名单：同区 + 活着（`E.chaseTargets`）＋ 现在还失能 ＋ 玩家看得见。 */
+  const pool = (E.chaseTargets(c) || []).filter(t => E.disabled(t) && visOf(t) !== 'ghost');
   if (!pool.length) return toast(L('key.chase.none'));
   askTarget(pool, actLabel('subdue') + ' · ' + L('key.via.chase'), (tid) => {
     const tools = E.check(c, 'subdue').tools || [];
@@ -5229,11 +5335,11 @@ function ropeSubdue(c) {
 function runPath(c, id, via) {
   if (via === 'chase') {
     if (id === 'subdue') return chaseSubdue(c);
-    toast(L('key.via.chase', { a: actLabel('attack') }));
+    toast(L('key.via.chase', { a: actLabel('attack') }), { label: true });
     return chooseWeapon(c, E.check(c, 'attack').opts, 'attack',
       (tid, atk) => run(() => E.bonus('chase', { target: tid, mode: 'attack', atk })));
   }
-  if (via === 'userope') { toast(L('key.via.rope', { a: actLabel(id) })); return ropeSubdue(c); }
+  if (via === 'userope') { toast(L('key.via.rope', { a: actLabel(id) }), { label: true }); return ropeSubdue(c); }
   return pressAct(id);
 }
 
@@ -5247,8 +5353,8 @@ function keyStrike(c, id) {
   if (paths.length === 1) {
     const via = paths[0].via;
     /* 两条「附赠动作」路各自一句话 —— 不拼键名，体检脚本要按字面量找键。 */
-    if (via === 'chase') toast(L('key.via.chase', { a: name }));
-    else if (via === 'userope') toast(L('key.via.rope', { a: name }));
+    if (via === 'chase') toast(L('key.via.chase', { a: name }), { label: true });
+    else if (via === 'userope') toast(L('key.via.rope', { a: name }), { label: true });
     return runPath(c, id, via);
   }
   /* 多条路：**问**（Q18 的三个方案里选甲）。
@@ -5263,6 +5369,11 @@ function keyStrike(c, id) {
     val: p.via,
   })), (it) => runPath(c, id, it.val));
 }
+
+/* ⚠ 「正在通过附赠动作…」这几句带 `label:true`（第 2-2 轮）：它们是**提醒**，
+   不是结论 —— 玩家按 A 想用动作打，结果走的是附赠动作那一条；说一声「你现在
+   花的是附赠动作」。同一句话在任何别的地方都是废话，所以只有这几处加「提示：」。
+   「本区没有可见的敌人」「已放下谁」不加：它们本身就是答案。 */
 
 /* ── Shift + 动作键：用附赠动作做同一件事（第 15 轮）──────────────
    为什么是「Shift」而不是另找三个字母：附赠动作不是另一件事，
@@ -5284,8 +5395,8 @@ function keyStrikeBonus(c, id) {
   if (!paths.length) return toast(L('key.noBonusAct', { a: actLabel(id) }));
   if (paths.length === 1) {
     const via = paths[0].via;
-    if (via === 'chase') toast(L('key.via.chase', { a: actLabel(id) }));
-    else if (via === 'userope') toast(L('key.via.rope', { a: actLabel(id) }));
+    if (via === 'chase') toast(L('key.via.chase', { a: actLabel(id) }), { label: true });
+    else if (via === 'userope') toast(L('key.via.rope', { a: actLabel(id) }), { label: true });
     return runPath(c, id, via);
   }
   const name = actLabel(id);
@@ -5350,7 +5461,7 @@ function keyHand(c) {
    身上带着医疗物品时说一声 —— 只是说一声，不拦。 */
 function keyFirstaid(c) {
   const kits = c.held.filter(h => MED_KITS.includes(h.name));
-  if (kits.length) toast(L('key.bare', { kit: kits[0].name }));
+  if (kits.length) toast(L('key.bare', { kit: kits[0].name }), { label: true });
   const pool = S().chars.filter(x => x.dist === c.dist && x.st.down && !x.st.dead && x.id !== c.id);
   if (!pool.length) return toast(L('key.noDown'));
   askTarget(pool, actLabel('firstaid') + ' · ' + L('key.pickTarget'),
@@ -5490,6 +5601,19 @@ function keyPress(e) {
 
   /* ── 激活中 ── */
   if (s.act) {
+    /* ★ 第 2-2 轮（用户实测）：「经手物品」的抽屉开着、已经勾好东西时，
+       Enter／空格 应该是**点那颗「拿取 / 递交 / 销毁 / 丢弃」**，
+       而不是「结束激活」。以前它一路落到下面那一段，于是勾好再按回车，
+       人被收工了，抽屉还开着 —— 看着像「确认了却没拿到」。
+       没勾任何东西时也吃掉这一下：同样不该掉进「结束激活」（那是两件事）。 */
+    if (PICK) {
+      if (isConfirm) {
+        e.preventDefault();
+        const ok = $('#pick-ok');
+        if (ok && !ok.disabled) pickConfirm();
+        return true;
+      }
+    }
     /* 结束激活：空格 或 Enter（大键盘／小键盘都算）—— 第 12 轮用户要求。
        选人阶段这两个键是「激活」，激活中就是「结束」，同一组键在不同阶段
        干不同的事，所以这里不会和「激活」抢：`s.act` 已经把它们分开了。 */
@@ -5507,6 +5631,18 @@ function keyPress(e) {
       if (PICK) pickCancel();
       e.preventDefault();
       return keyBonusAct(c, k), true;
+    }
+    /* I ＝ 囚入（第 2-2 轮）：**不套二次确认这一层** —— 它自己要弹一个窗，
+       那个窗就是确认（和休养同一个套路）。所以这里直接开门。
+       走 `freeSources()` 而不是自己判「有没有牢」：按钮上写的理由和这里说的
+       必须是同一句。 */
+    if (k === 'i') {
+      e.preventDefault();
+      if (AIM) aimCancel();
+      if (PICK) pickCancel();
+      const b = (E.freeSources(c) || []).find(x => x.id === 'jail');
+      if (!b || b.ok === false) return toast((b && b.why) || L('act.off.why')), true;
+      return goJail(c), true;
     }
     /* H ＝ 经手物品（Handle）：一个四选一的小窗，选完接原来那套地图直选。 */
     if (k === 'h') {
@@ -6384,6 +6520,7 @@ function boot() {
        经手物品（H）是一组四选一，单列一行。 */
     push(L('key.t.shift'), 'Shift+A / B / F', false);
     push(L('key.t.hand'), 'H', false);
+    push(L('key.t.jail'), keyLabelOf('jail'), false);
     push(L('key.t.act'), L('key.k.space'), false);
     /* R 键干两件事，按**场景**分：选人阶段是「休养」，激活中是「救援」。
        第 5 轮用户要求拆成两行 —— 将来允许自定义按键时，这两条可以分别设。 */
@@ -6634,7 +6771,9 @@ function boot() {
     seg('#set-tip', (ms) => {
       PREFS.tipMs = parseInt(ms, 10);
       savePref('tipMs');
-      tip(L('set.tip.sample'), PREFS.tipMs);      // 立刻演一遍，多长一眼就知道
+      /* 这是「倒计时条该露出来」的第二个场合：**预览这条提示会亮多久**。
+         条走到头，就是它自己收起来的那一刻。 */
+      tip(L('set.tip.sample'), { ms: PREFS.tipMs, bar: true, label: true });
     });
 
     const hb = q('#set-help');
@@ -7131,11 +7270,22 @@ window.__render = renderAll;
    自动化测试点不到它。给一个最小的窗口：进／退／确认 + 读当前选择。 */
 window.__pick = {
   start: pickStart, cancel: pickCancel, confirm: pickConfirm,
+  /* 第 2-2 轮补两个：`hit(el)` 走的是**地图那一层的真实路由**（`pickHit`）——
+     自动化里有时鼠标点不到（抽屉被图例压住、SVG 图层排序变了），
+     但只要把元素交给它，测的就还是同一段判断，不是另写一条捷径。 */
+  hit: pickHit, toggle: pickToggleItem,
   state: () => PICK && {
     mode: PICK.mode, open: PICK.open,
     pending: (pickPending() || {}).name || null,
     sel: PICK.sel.map(x => ({ k: x.k, id: x.id, i: x.i, name: x.name, to: x.to })),
   },
+};
+/* 「移动」的调试口（第 2-2 轮）：可达区的状态也在闭包里，而点地图要靠真实坐标 ——
+   自动化想验「一次走两格」的动画时，鼠标经常先撞上图例或别的透明命中层。
+   这里把入口和状态亮出来，测的还是同一个 `moveTo()`，不是另写一条路。 */
+window.__move = {
+  to: moveTo,
+  state: () => MOVE && { max: MOVE.max, steps: [...MOVE.steps.keys()] },
 };
 window.__E = E;
 // __tip(msg, ms) 直接把轻提示摆出来（只在控制台里用；正常路径一律走 toast()）

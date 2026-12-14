@@ -373,6 +373,66 @@ r = E.putDown(cop3.id, '监狱');
 ok(r.ok && r.jailed === 1, '押到新城 → 囚入监狱', JSON.stringify(r));
 ok(vic3.st.jailed && vic3.st.dead, '监狱 = 永久移出游戏（淘汰）');
 
+/* ─── 击毙 / 撕票：§10.4 的两条账（第 2-2 轮补上） ───
+   常量表里一直有 `killOpinion` / `ransomExtra` 两格，规则书也一直写着
+   「击毙 +1」「撕票额外 +1」—— 但**没有一行代码读它们**。
+   用户第一次体感实测就撞上了：马仔流血死掉，支持度一分没动（对局日志 #83）。 */
+head('击毙 / 撕票');
+E.newGame();
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.side === 'police' && E.alive(c));
+  const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
+  mob.dist = cop.dist; mob.hp = 1;
+  const sup0 = Sx.support;
+  E.damage(mob, 2, '枪弹', { by: cop, lethal: '高' });
+  ok(mob.st.dead, '警方一枪打死马仔');
+  ok(Sx.support === sup0 + E.C.killOpinion, '击毙一个黑方角色 → 支持度 +1',
+    `${sup0}→${Sx.support}`);
+  ok(Sx.log.some(l => /击毙/.test(l.msg || '')), '日志里有一句「击毙」',
+    (Sx.log.filter(l => /击毙/.test(l.msg || '')).pop() || {}).msg);
+}
+E.newGame();
+{
+  /* 黑方杀自己人：不是击毙。血债照常涨（那是另一条账）。 */
+  const Sx = E.S;
+  const a1 = Sx.chars.find(c => c.side === 'mafia' && c.roleId === 'henchman' && E.alive(c));
+  const a2 = Sx.chars.find(c => c.side === 'mafia' && c.id !== a1.id && c.roleId !== 'godfather' && E.alive(c));
+  a2.dist = a1.dist; a2.hp = 1;
+  E.damage(a2, 5, '枪弹', { by: a1, lethal: '高' });
+  ok(a2.st.dead, '黑方打死自己人');
+  ok(!Sx.log.some(l => /击毙/.test(l.msg || '')), '黑方杀黑方：不算击毙（支持度不涨）',
+    Sx.log.filter(l => /击毙/.test(l.msg || '')).map(l => l.msg).join(' | '));
+}
+E.newGame();
+{
+  /* 撕票：杀一个**被囚禁**的人 → 击毙 +1 再 +1。 */
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.side === 'police' && E.alive(c));
+  const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
+  mob.dist = cop.dist; mob.hp = 1;
+  mob.st.jailed = true; mob.jailDist = '监狱'; mob.jailer = 'police'; mob.st.restraint = true;
+  const sup0 = Sx.support;
+  E.damage(mob, 5, '枪弹', { by: cop, lethal: '高' });
+  ok(mob.st.dead, '撕票：打死牢里的人');
+  ok(Sx.support === sup0 + E.C.killOpinion + E.C.ransomExtra,
+    '击毙 +1 之外，撕票再 +1（共 +2）', `${sup0}→${Sx.support}`);
+}
+E.newGame();
+{
+  /* 没有出手人的死（流血／濒死走完）：账记在**最后一枪**上；但不算撕票。 */
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.side === 'police' && E.alive(c));
+  const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
+  mob.hp = 0; mob.st.down = true; mob.st.dying = true; mob.st.dyingN = 0;
+  mob.lastBy = { camp: 'police', id: cop.id };
+  const sup0 = Sx.support;
+  E.kill(mob, '濒死倒计时已归零');
+  ok(Sx.support === sup0 + E.C.killOpinion,
+    '流血而死：记在最后一枪那一方（击毙 +1）', `${sup0}→${Sx.support}`);
+  ok(!Sx.log.some(l => /撕票/.test(l.msg || '')), '自己流血死掉不是「撕票」');
+}
+
 /* ── 阵营不合适的搬运者关不住人 ── */
 E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 const JB = E.S;
@@ -1606,7 +1666,10 @@ head('状态表：数据表是唯一真源');
   ok(new Set(ids).size === ids.length, '状态 id 不重复', ids.join(','));
   ok(st.every(s => /^[A-Za-z][A-Za-z0-9_-]*$/.test(s.id || '')), '状态 id 全 ASCII');
   ok(st.every(s => (s.note || '').trim()), '每条状态都有「说明」');
-  ok(st.every(s => ['徽章', '状态行', '两者', '名字', '名词'].includes(s.pos)), '「位置」值域合法',
+  /* 第 2-2 轮：位置收窄成三档（用户：「凭直觉，这个位置列可能有必要收窄」）。
+     徽章栏与状态行合并之后，「状态行／两者」和「徽章」的落点完全一样 ——
+     留着只是三个同义词。老表里还写着的旧值由导出脚本映射成「徽章」，不报错。 */
+  ok(st.every(s => ['徽章', '名字', '名词'].includes(s.pos)), '「位置」只剩三档',
      st.map(s => s.pos).join(','));
   /* 第 18 轮：明置／暗置是**身份**，不进徽章那一排 —— 它长在名字旁边。
      这条钉住的是「徽章只说处境」这个决定，不是排版细节。 */
@@ -1614,10 +1677,10 @@ head('状态表：数据表是唯一真源');
      '明置／暗置长在「名字」上（不进徽章）',
      st.filter(s => ['revealed', 'hidden'].includes(s.id)).map(s => s.posKind).join(','));
   /* 「处境」里真正长在徽章上的是这四条：失能（上位）、受保护、正在监视、失踪。
-     被震慑／昏迷／被制伏在表里是**状态行**，它们上徽章是 S1 的「父状态优先」
-     把它顶上去了（见 stSources），不是「位置」列说了算 —— 两件事别混。 */
+     （第 2-2 轮起「位置」只有三档，所以「处境」一律写「徽章」；
+     哪一颗最终上名片，是 `stateList()` 的父状态优先说了算。） */
   ok(['incapacitated', 'protected', 'watching', 'missing']
-       .every(id => { const one = st.find(s => s.id === id); return one && (one.posKind === 'badge' || one.posKind === 'both'); }),
+       .every(id => { const one = st.find(s => s.id === id); return one && one.posKind === 'badge'; }),
      '处境类状态仍然上徽章', '');
   ok(st.some(s => s.id === 'incapacitated' && s.pos === '徽章'), '新增「失能」，长在徽章位上');
   ok(st.some(s => s.id === 'captured' && /\{where\}/.test(s.badge)), '「被囚禁」的徽章保留 {where}');

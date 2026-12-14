@@ -754,7 +754,9 @@ SCATTER_CAP = {
     #   `act.used.short` —— 它现在还要在短提示里用一份（act.used.why），写两遍就会走样。
     # 356 → 355（v1.6.36，第 2-1 轮）：名片上那行「状态」并进徽章栏，
     #   于是 `状态` 这个标签字面量消失了（状态清单改成 stateList() 一份）。
-    '_play_ui.js': 355,
+    # 355 → 354（v1.6.37，第 2-2 轮）：`没有搜到任何人` 搬进 文案 `chase.none`
+    #   —— 同一句现在还要给「搜到的人已经走了」用，写两遍就会走样。
+    '_play_ui.js': 354,
     # 493 → 499（v1.6.0）：假证件「出示了假证件」、搜查「一个人也没搜出来」、
     # 以及「手上放不下（最多 3 件非一次性物品）」这类新规则自带的日志。
     # 499 → 503（v1.6.2）：淘汰那条规则的日志（「已被淘汰，无法监视」「手上空了」）。
@@ -795,7 +797,11 @@ SCATTER_CAP = {
     #   全部绑着条件分支，按规矩就该长在产生它的那一行旁边。
     # 554 → 553（v1.6.32，第 19 轮）：把 `<b>补刀</b>` 这个理由整条删掉 ——
     #   规则里没有「补刀」这个动作，暗袭只是关键词。少一个中文字面量，基线跟着降。
-    '_play_engine.js': 553,
+    # 553 → 555（v1.6.37，第 2-2 轮）：**补两条一直没实现的规则的日志**
+    #   ——「击毙 X」「撕票 X」。规则书 §10.4 写着、常量表里也有 killOpinion／
+    #   ransomExtra，但以前没有一行代码读它们（用户实测：马仔流血死掉，支持度不动）。
+    #   这两句必须生在 `kill()` 里：只有那里同时知道「谁杀的」和「他当时关没关着」。
+    '_play_engine.js': 555,
     '_play_template.html': 7,
 }
 # 引擎里的日志句子**只能**写在产生它的那一行旁边（一句话往往绑着一个变量和一层分支），
@@ -897,26 +903,43 @@ def check_tip(tpl, ui):
         fail('轻提示', '.tipbox 没有 --tip-gap —— 上下与左右的留白会各写一份，迟早不一致')
     if 'syncTopH()' not in ui:
         fail('轻提示', 'syncTopH() 不见了 —— --top-h 没人写，位置会退回 CSS 里的兜底值')
-    if not re.search(r"function tip\([^)]*\)\s*\{[^}]*?syncTopH\(\)", ui, re.S):
+    i = ui.find('function tip(')
+    j = ui.find('\nfunction ', i + 1)
+    tipbody = ui[i:j if j > 0 else len(ui)]
+    if 'syncTopH()' not in tipbody:
         fail('轻提示', 'tip() 里没有调用 syncTopH() —— 换字号后位置不会重算')
     if "replace(/\\\\n/g, '<br>')" not in ui:
         fail('轻提示', 'rich() 的「\\n → <br>」不见了 —— 强制换行会失效（且不报错）')
 
 
-    # ③ 倒计时条必须**看不见**（第 2-1 轮）：它和「请点一个目标」的横幅同时出现时，
-    #    玩家会读成「必须在它走完之前选完」。计时仍然照旧，只是不画出来。
-    m = re.search(r'\.tipbox \.pbar\{([^}]*)\}', tpl)
-    if not m or 'display:none' not in m.group(1):
-        fail('轻提示', '倒计时条又看得见了 —— 它会被误读成「限时作答」'
-                      '（第 2-1 轮用户报的；要显示先想清楚它表示什么）')
-    # ④ 每条提示前面都要有「提示：」这个标签。它说明「这只是一句话」，
-    #    和横幅上的「请点一个目标」分工明确。
+    # ③ **倒计时条只在它真的在倒计时时露出来**（第 2-2 轮用户定的口径）：
+    #    两个场合 —— 预览「这条提示会亮多久」，以及「等你再按一次键、超时就作废」。
+    #    其余场合都藏在 `.tipbox.nobar` 下。以前是全局 display:none（第 2-1 轮），
+    #    用户实测后说「该显示的时候也得显示」，于是从「一直关」改成「按场合开」。
+    if not re.search(r'\.tipbox\.nobar \.pbar\{display:none\}', tpl):
+        fail('轻提示', '「没有倒计时的时候把条藏起来」这条规则不见了 —— '
+                      '它会被读成「限时作答」（`.tipbox.nobar .pbar{display:none}`）')
+    if 'toggle(\'nobar\'' not in ui and 'toggle("nobar"' not in ui:
+        fail('轻提示', 'tip() 不再按场合切换 nobar —— 倒计时条会一直画在每条提示上')
+    # ④ 「提示：」是**标签**，而且只在提醒／警告时加（第 2-2 轮）：
+    #    「为什么不能点」「刚才做了什么」都不加，否则显得多余。
     if "L('tip.label')" not in ui or 'class="lb"' not in ui:
-        fail('轻提示', 'tip() 不再加「提示：」标签 —— 会被读成一条待办指令')
-    # ⑤ tip() 只有三个参数。以前 keyAsk 把回调当第 4 个参数传进去，
+        fail('轻提示', '「提示：」这个标签不见了（文案键 tip.label / .lb）')
+    if "o.label === true" not in ui:
+        fail('轻提示', '「提示：」不再由 label 开关控制 —— 会又变成每条都顶两个字')
+    # ⑤ 二次确认那一处必须**显式打开**条与标签：它是「真的在倒计时」的场合。
+    i = ui.find('function keyAsk(')
+    j = ui.find('\nfunction ', i + 1)
+    body = ui[i:j if j > 0 else len(ui)]
+    if 'bar: true' not in body:
+        fail('轻提示', 'keyAsk() 没有打开倒计时条 —— 「等你再按一次键」正是该显示它的场合')
+    # ⑥ tip() 的签名只有 (msg, opt)。以前 keyAsk 把回调当第 4 个参数传进去，
     #    被安静地丢掉：超时不取消、绿格不还。这里拦一句，提醒别再传第 4 个。
-    if re.search(r'tip\([^)]*,[^)]*,[^)]*,[^)]*\)', ui):
-        fail('轻提示', '有一处 tip() 传了 4 个参数 —— 第 4 个会被丢掉（签名是 msg, ms, onClose）')
+    # （只认「第 2 个参数是毫秒数、后面还跟着东西」这个老形状：现在的第 2 个参数
+    #   是一个对象，对象里当然有一堆逗号，按逗号数数会误报。）
+    if re.search(r'tip\([^;]{0,80}?,\s*(?:ASK_MS|\d+)\s*,', ui):
+        fail('轻提示', '有一处 tip() 用了 (msg, 毫秒, 回调) 的老写法 —— '
+                      '第 3 个参数会被丢掉，请写成 (msg, { ms, onClose })')
 
 
 def check_meters(ui):
@@ -952,8 +975,13 @@ def check_statebar(ui):
     """
     if 'function stateList(' not in ui:
         return fail('状态一排', 'stateList() 不见了 —— 徽章和文字摘要会各走一套清单')
-    if 'stateSegs' in ui or 'stateLineHTML' in ui:
-        fail('状态一排', '名片上的「状态」那一行回来了 —— 它和徽章栏说的是同一件事')
+    # `stateLineHTML` 允许**存在**（用户第 2-2 轮的规矩：能禁用就别删），
+    # 但**不许有调用点** —— 定义一次、调用一次，就是两处说同一件事（那正是要合并的）。
+    if ui.count('stateLineHTML(') > 1:
+        fail('状态一排', '`stateLineHTML()` 又被调用了 —— 名片会和徽章栏说同一件事；'
+                        '真要加回那一行，就把徽章那一排去掉')
+    if 'stateSegs' in ui:
+        fail('状态一排', '名片上的「状态」那一行回来了（stateSegs）—— 它和徽章栏说的是同一件事')
     if 'stateList(c).map(x => stTag' not in ui:
         fail('状态一排', 'stateTags() 不再读 stateList() —— 两处清单迟早说不一样的话')
     # 只看**角色名片**那一段：建筑卡上也有一个「状态」（完好／已炸毁），
@@ -1106,7 +1134,9 @@ def check_keymap(ui, R):
         if len(who) > 1 and not set(who) <= twins:
             fail('键盘键位', f'键 {k.upper()} 被 {"、".join(who)} 同时占用 —— 按下去只会命中一个')
     # useitem 是界面自己的聚合按钮（治疗／炸毁／自爆按「用法」分派），不是动作表的一行
-    real = {a.get('id') for a in (R.get('actions') or [])} | {'move', 'useitem'}
+    # move／useitem 是界面自己的聚合入口；jail 是「自由行为」里的一颗
+    # （第 2-2 轮：I ＝ 囚入）。三者都不在动作表里，但都是真的键位。
+    real = {a.get('id') for a in (R.get('actions') or [])} | {'move', 'useitem', 'jail'}
     for aid in ids:
         if aid not in real:
             fail('键盘键位', f'KEYMAP 里的「{aid}」不是动作表里的 id')
