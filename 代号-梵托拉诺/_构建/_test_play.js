@@ -349,7 +349,7 @@ r = E.putDown(cop2j.id, '警察局');
 ok(r.ok && r.jailed === 1, '选「囚入警察局」→ 关进去了', JSON.stringify(r));
 ok(vic2j.st.jailed && !vic2j.st.dead, '警察局是临时关押（人没被淘汰）',
    `jailed=${vic2j.st.jailed} dead=${vic2j.st.dead}`);
-ok(S10j.support > sup10j, '囚禁普通角色 → 支持度 +1', `${sup10j}→${S10j.support}`);
+ok(S10j.support === sup10j + 1, '囚禁普通角色到警察局 → 支持度 +1', `${sup10j}→${S10j.support}`);
 ok(vic2j.hp === vic2j.maxHp, '警察局：回满血（上限不恢复）', `${vic2j.hp}/${vic2j.maxHp}`);
 ok(!E.jailOption(cop2j, vic2j), '已经在牢里的人不再提供「囚入」选项');
 
@@ -373,11 +373,12 @@ r = E.putDown(cop3.id, '监狱');
 ok(r.ok && r.jailed === 1, '押到新城 → 囚入监狱', JSON.stringify(r));
 ok(vic3.st.jailed && vic3.st.dead, '监狱 = 永久移出游戏（淘汰）');
 
-/* ─── 击毙 / 撕票：§10.4 的两条账（第 2-2 轮补上） ───
-   常量表里一直有 `killOpinion` / `ransomExtra` 两格，规则书也一直写着
-   「击毙 +1」「撕票额外 +1」—— 但**没有一行代码读它们**。
-   用户第一次体感实测就撞上了：马仔流血死掉，支持度一分没动（对局日志 #83）。 */
-head('击毙 / 撕票');
+/* ─── 死者账（第 2-3 轮口径重写）───
+   ① 黑方角色因任意原因死亡（用炸药自爆除外），若没有正被囚禁在警察局 → 支持度 +1。
+   ② 警方角色死亡，若正被囚禁在黑方窝点中 → 支持度额外 +1。
+   ③ 警方角色因任意原因死亡 → 血债 +1/2/5（普通/高级/关键）。
+   旧的「击毙（警方杀死才 +1）」「撕票（被打死时被囚禁）」口径已被覆盖。 */
+head('死者账：黑方角色死亡 / 被囚禁的警方角色死亡 / 警方角色死亡血债');
 E.newGame();
 {
   const Sx = E.S;
@@ -387,50 +388,80 @@ E.newGame();
   const sup0 = Sx.support;
   E.damage(mob, 2, '枪弹', { by: cop, lethal: '高' });
   ok(mob.st.dead, '警方一枪打死马仔');
-  ok(Sx.support === sup0 + E.C.killOpinion, '击毙一个黑方角色 → 支持度 +1',
+  ok(Sx.support === sup0 + E.C.killOpinion, '黑方角色死亡 → 支持度 +1',
     `${sup0}→${Sx.support}`);
-  ok(Sx.log.some(l => /击毙/.test(l.msg || '')), '日志里有一句「击毙」',
-    (Sx.log.filter(l => /击毙/.test(l.msg || '')).pop() || {}).msg);
+  ok(Sx.log.some(l => /黑方角色死亡/.test(l.msg || '')), '日志里写「黑方角色死亡」',
+    (Sx.log.filter(l => /黑方角色死亡/.test(l.msg || '')).pop() || {}).msg);
 }
 E.newGame();
 {
-  /* 黑方杀自己人：不是击毙。血债照常涨（那是另一条账）。 */
+  /* 黑方打死自己人：新规则不问凶手阵营 → 照样是黑方角色死亡 → 警方 +1。 */
   const Sx = E.S;
   const a1 = Sx.chars.find(c => c.side === 'mafia' && c.roleId === 'henchman' && E.alive(c));
   const a2 = Sx.chars.find(c => c.side === 'mafia' && c.id !== a1.id && c.roleId !== 'godfather' && E.alive(c));
   a2.dist = a1.dist; a2.hp = 1;
+  const sup0 = Sx.support;
   E.damage(a2, 5, '枪弹', { by: a1, lethal: '高' });
   ok(a2.st.dead, '黑方打死自己人');
-  ok(!Sx.log.some(l => /击毙/.test(l.msg || '')), '黑方杀黑方：不算击毙（支持度不涨）',
-    Sx.log.filter(l => /击毙/.test(l.msg || '')).map(l => l.msg).join(' | '));
+  ok(Sx.support === sup0 + E.C.killOpinion, '黑方杀黑方也算黑方角色死亡 → 支持度 +1',
+    `${sup0}→${Sx.support}`);
 }
-E.newGame();
+E.newGame(); E.beginTurn();
 {
-  /* 撕票：杀一个**被囚禁**的人 → 击毙 +1 再 +1。 */
+  /* 用炸药自爆的黑方角色本人：不触发「黑方角色死亡 +1」。 */
   const Sx = E.S;
-  const cop = Sx.chars.find(c => c.side === 'police' && E.alive(c));
-  const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
-  mob.dist = cop.dist; mob.hp = 1;
-  mob.st.jailed = true; mob.jailDist = '监狱'; mob.jailer = 'police'; mob.st.restraint = true;
-  const sup0 = Sx.support;
-  E.damage(mob, 5, '枪弹', { by: cop, lethal: '高' });
-  ok(mob.st.dead, '撕票：打死牢里的人');
-  ok(Sx.support === sup0 + E.C.killOpinion + E.C.ransomExtra,
-    '击毙 +1 之外，撕票再 +1（共 +2）', `${sup0}→${Sx.support}`);
+  const tb = Sx.chars.find(c => c.roleId === 'bomber');
+  Sx.chars.forEach(c => { if (c.id !== tb.id) c.dist = '墓园'; });
+  tb.dist = '车站';
+  E.startAct(tb.id);
+  const r = E.perform('selfdestruct', {});
+  ok(r.ok && tb.st.dead, '恐怖分子自爆死亡', r.why);
+  ok(!Sx.log.some(l => /黑方角色死亡/.test(l.msg || '')), '自爆者本人不计「黑方角色死亡」');
 }
-E.newGame();
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 {
-  /* 没有出手人的死（流血／濒死走完）：账记在**最后一枪**上；但不算撕票。 */
+  /* 正被囚禁在警察局的黑方角色死亡：不加 +1（而且被囚禁即失防，一挨实伤就死）。 */
   const Sx = E.S;
-  const cop = Sx.chars.find(c => c.side === 'police' && E.alive(c));
+  const cop = Sx.chars.find(c => c.name === '刑警');
   const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
-  mob.hp = 0; mob.st.down = true; mob.st.dying = true; mob.st.dyingN = 0;
-  mob.lastBy = { camp: 'police', id: cop.id };
+  mob.dist = '车站';
+  E.imprison(mob, '车站', E.jailAt(mob, '车站'));
+  ok(mob.st.jailed && mob.hp === mob.maxHp, '关进警察局（回满血）');
   const sup0 = Sx.support;
-  E.kill(mob, '濒死倒计时已归零');
-  ok(Sx.support === sup0 + E.C.killOpinion,
-    '流血而死：记在最后一枪那一方（击毙 +1）', `${sup0}→${Sx.support}`);
-  ok(!Sx.log.some(l => /撕票/.test(l.msg || '')), '自己流血死掉不是「撕票」');
+  E.damage(mob, 1, '枪弹', { by: cop, lethal: '低' });
+  ok(mob.st.dead, '警察局里的黑方角色挨任何实伤 → 死亡（被囚禁＝失防）');
+  ok(Sx.support === sup0, '正被囚禁在警察局的黑方角色死亡 → 不 +1', `${sup0}→${Sx.support}`);
+  ok(!Sx.log.some(l => /黑方角色死亡/.test(l.msg || '')), '日志不写黑方角色死亡');
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  /* 被囚禁在黑方窝点里的警方角色死亡：额外 +1。
+     把血债先放到 7 → 下一次 +1（到 8）按固定 +3 推支持度，方便把两笔账分开。 */
+  const Sx = E.S;
+  const victim = Sx.chars.find(c => c.name === '巡警');
+  victim.dist = Sx.hideout;
+  E.imprison(victim, Sx.hideout, { by: 'mafia', perm: false, bld: '窝点' });
+  ok(victim.st.jailed && !victim.st.dead, '警方角色被囚禁在黑方窝点');
+  Sx.blood = 7;
+  const sup0 = Sx.support;
+  E.kill(victim, '测试死亡');
+  ok(Sx.blood === 8, '警方角色死亡 → 血债 +1', `${Sx.blood}`);
+  ok(Sx.support === sup0 + 3 + E.C.ransomExtra,
+    '警方角色死亡：血债到 8 支持度固定 +3，加「被囚禁在窝点的警方角色死亡」额外 +1',
+    `${sup0}→${Sx.support}`);
+  ok(Sx.log.some(l => /被囚禁的警方角色死亡/.test(l.msg || '')), '日志里写「被囚禁的警方角色死亡」');
+}
+{
+  /* 警方角色因任意原因死亡 → 血债按层级 +1/+2/+5（不再看凶手）。 */
+  const cases = [['巡警', 1, '普通角色'], ['刑警', 2, '高级角色'], ['市长', 5, '关键角色']];
+  cases.forEach(([nm, want, tier]) => {
+    E.newGame();
+    const Sx = E.S;
+    const v = Sx.chars.find(c => c.name === nm);
+    const b0 = Sx.blood;
+    E.kill(v, '测试');
+    ok(Sx.blood === b0 + want, `${tier}（${nm}）死亡 → 血债 +${want}`, `${b0}→${Sx.blood}`);
+  });
 }
 
 /* ── 阵营不合适的搬运者关不住人 ── */
@@ -645,9 +676,18 @@ ok(!stunCop.st.stun && stunCop.hp === hpBefore + 1, '休养解除了震慑并回
 
 const cuffCop = E.S.chars.find(c => c.side === 'police' && c.name === '刑警');
 cuffCop.st.restraint = true;
-ok(E.canRest(cuffCop) === false, '被制伏（尚未入狱）不能休养');
+ok(E.canRest(cuffCop) === true, '第 2-3 轮：被制伏也能休养（失能只阻止激活）');
 cuffCop.st.restraint = false; cuffCop.st.jailed = true; cuffCop.jailDist = '车站';
 ok(E.canRest(cuffCop) === true, '被囚禁在警察局可以休养');
+cuffCop.st.jailed = false; cuffCop.jailDist = null;
+cuffCop.st.carriedBy = stunCop.id;
+ok(E.canRest(cuffCop) === true, '被携带也能休养（只要不处于昏迷）');
+cuffCop.st.carriedBy = null;
+cuffCop.st.down = true;
+ok(E.canRest(cuffCop) === false, '昏迷不能休养（有且只有昏迷阻止休养）');
+cuffCop.st.down = false; cuffCop.st.dying = true;
+ok(E.canRest(cuffCop) === true, '仅濒死（未昏迷）不阻止休养');
+cuffCop.st.dying = false;
 
 E.newGame(); E.beginTurn();
 const prey = E.S.chars.find(c => c.name === '马仔');
@@ -1661,7 +1701,7 @@ E.newGame(); E.beginTurn();
 head('状态表：数据表是唯一真源');
 {
   const st = RULES.states || [];
-  ok(st.length === 14, '「状态」页导出 14 条', st.length);
+  ok(st.length === 15, '「状态」页导出 15 条（v1.5.15 新增失防）', st.length);
   const ids = st.map(s => s.id);
   ok(new Set(ids).size === ids.length, '状态 id 不重复', ids.join(','));
   ok(st.every(s => /^[A-Za-z][A-Za-z0-9_-]*$/.test(s.id || '')), '状态 id 全 ASCII');
@@ -1691,10 +1731,16 @@ head('状态表：数据表是唯一真源');
   const givers = ['carried', 'subdued', 'stunned', 'unconscious', 'captured'];
   const noWord = givers.filter(x => {
     const one = st.find(y => y.id === x);
-    return !one || String(one.note || '').indexOf('陷入失能状态') < 0;
+    return !one || !/陷入[^。\n]*失能[^。\n]*状态/.test(String(one.note || ''));
   });
-  ok(noWord.length === 0, '五个「失能源」都写了「陷入失能状态」（界面靠这句建父子层级）',
+  ok(noWord.length === 0, '五个「失能源」都写了「陷入…失能…状态」（界面靠这句建父子层级）',
      noWord.join(',') || '—');
+  ok(st.some(s => s.id === 'helpless' && s.pos === '徽章' && s.color === '警告'),
+     '新增「失防」（徽章位，警告色）');
+  ok(['unconscious', 'captured'].every(x => {
+    const one = st.find(y => y.id === x);
+    return one && /陷入[^。\n]*失防[^。\n]*状态/.test(String(one.note || ''));
+  }), '昏迷／被囚禁的说明都写了「陷入…失防…状态」');
   /* 旧 id 必须彻底消失：它们曾是文案键，留一个就说明有一处没搬干净 */
   const legacy = ['watch', 'restraint', 'stun', 'down', 'jailed', 'prison'];
   const bad = legacy.filter(x => ids.includes(x));
@@ -2085,6 +2131,150 @@ head('束具三条');
   ok(!b5vic.st.jailed && !b5vic.st.restraint, '⑤ 人自由了、铐子开了');
   ok(E.S.ground.some(g => g.name === '手铐' && g.dist === '车站'),
     '⑤ 那副铐子掉在救援者脚下（不是凭空消失）');
+}
+
+/* ─── 第 2-3 轮：监狱囚禁收益翻倍（+2 / +4 / +10）─── */
+head('第 2-3 轮：监狱囚禁收益翻倍');
+[['马仔', 2, '普通角色'], ['杀手', 4, '高级角色'], ['教父', 10, '关键角色']].forEach(([nm, want, tier]) => {
+  E.newGame();
+  const Sx = E.S;
+  const v = Sx.chars.find(c => c.name === nm);
+  const sup0 = Sx.support;
+  E.imprison(v, '新城', { by: 'police', perm: true, bld: '监狱' });
+  ok(Sx.support === sup0 + want, `${tier}（${nm}）关进监狱 → 支持度 +${want}`, `${sup0}→${Sx.support}`);
+});
+E.newGame();
+{
+  const Sx = E.S;
+  const mob = Sx.chars.find(c => c.roleId === 'henchman');
+  const sup0 = Sx.support;
+  E.imprison(mob, '车站', { by: 'police', perm: false, bld: '警察局' });
+  ok(Sx.support === sup0 + 1, '警察局（临时）普通角色仍 +1（不翻倍）', `${sup0}→${Sx.support}`);
+}
+E.newGame();
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.name === '巡警');
+  const sup0 = Sx.support;
+  E.imprison(cop, Sx.hideout, { by: 'mafia', perm: false, bld: '窝点' });
+  ok(Sx.support === sup0 - 1 - 3, '黑方窝点（临时）普通角色仍 −1（不翻倍）；另有血债 +1 → 支持度 −3', `${sup0}→${Sx.support}`);
+}
+
+/* ─── 第 2-3 轮：警方使用非法物品按次扣支持度（D7 方案①）─── */
+head('第 2-3 轮：警方使用非法物品 −非法值');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.name === '刑警');
+  const gf = Sx.chars.find(c => c.roleId === 'godfather');
+  gf.dist = cop.dist; gf.revealed = true; gf.hp = 5;
+  cop.held.push({ name: '毒针' });
+  const sup0 = Sx.support;
+  E.startAct(cop.id);
+  const r = E.perform('attack', { target: gf.id, atk: { w: '毒针', n: '毒针', dmg: 3, lth: '高', type: '毒素' } });
+  ok(r.ok, '警方用毒针攻击', r.why);
+  ok(Sx.support === sup0 - 1, '每次使用毒针 → 支持度 −1', `${sup0}→${Sx.support}`);
+  ok(gf.maxHp === 2 && gf.hp === 2, '毒针仍然生效（上限 −3）', `${gf.hp}/${gf.maxHp}`);
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.name === '刑警');
+  const gf = Sx.chars.find(c => c.roleId === 'godfather');
+  gf.dist = cop.dist; gf.revealed = true; gf.hp = 5;
+  cop.held.push({ name: '截短霰弹枪' });
+  const sup0 = Sx.support;
+  E.startAct(cop.id);
+  const r = E.perform('attack', { target: gf.id, atk: { w: '截短霰弹枪', n: '截短霰弹枪', dmg: 2, lth: '高', type: '枪弹' } });
+  ok(r.ok, '警方用截短霰弹枪攻击', r.why);
+  ok(Sx.support === sup0 - 3, '每次使用截短霰弹枪 → 支持度 −3', `${sup0}→${Sx.support}`);
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.name === '刑警');
+  const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
+  mob.dist = cop.dist; mob.st.stun = true;
+  cop.held.push({ name: '绳索' });
+  const sup0 = Sx.support;
+  E.startAct(cop.id);
+  const r = E.perform('subdue', { target: mob.id, tool: '绳索' });
+  ok(r.ok && mob.st.restraint, '警方用绳索制伏', r.why);
+  ok(Sx.support === sup0 - 1, '警方用绳索制伏 → 支持度 −1', `${sup0}→${Sx.support}`);
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.find(c => c.name === '刑警');
+  const mob = Sx.chars.find(c => c.roleId === 'henchman' && E.alive(c));
+  mob.dist = cop.dist; mob.st.stun = true;
+  const sup0 = Sx.support;
+  E.startAct(cop.id);
+  const r = E.perform('subdue', { target: mob.id });
+  ok(r.ok && mob.st.restraint && Sx.support === sup0, '警方用手铐制伏（非法值 0）→ 支持度不变', `${sup0}→${Sx.support}`);
+}
+E.newGame(); toTurn(t => t.side === 'mafia');
+{
+  const Sx = E.S;
+  const k = Sx.chars.find(c => c.name === '杀手');
+  const mayor = Sx.chars.find(c => c.name === '市长');
+  mayor.dist = k.dist; mayor.revealed = true; mayor.hp = 8;
+  k.held.push({ name: '截短霰弹枪' });
+  const sup0 = Sx.support;
+  E.startAct(k.id);
+  const r = E.perform('attack', { target: mayor.id, atk: { w: '截短霰弹枪', n: '截短霰弹枪', dmg: 2, lth: '高', type: '枪弹' } });
+  ok(r.ok, '黑方用截短霰弹枪攻击', r.why);
+  ok(Sx.support === sup0 - 3, '黑方用非法物品不扣支持度（只算黑方打关键角色的血债 −3）', `${sup0}→${Sx.support}`);
+  ok(!Sx.log.some(l => /警方使用了非法物品/.test(l.msg || '')), '日志没有「警方使用了非法物品」');
+}
+
+/* ─── 第 2-3 轮：失防（昏迷／被囚禁；0 生命值只给昏迷）─── */
+head('第 2-3 轮：失防（helpless）');
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const mob = Sx.chars.find(c => c.roleId === 'henchman');
+  mob.hp = 1;
+  E.damage(mob, 1, '枪弹', { lethal: '低' });
+  ok(mob.st.down && !mob.st.dead, '低致命打到 0 → 昏迷（0 生命值只给昏迷）');
+  ok(E.helpless(mob) === true, '昏迷即失防');
+  const r = E.damage(mob, 1, '无类型', { lethal: '低' });
+  ok(r.killed && mob.st.dead, '失防者再挨任何实伤 → 死亡', `real=${r.real}`);
+}
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const mob = Sx.chars.find(c => c.roleId === 'henchman');
+  mob.hp = 0; mob.st.down = false; mob.st.jailed = false;
+  ok(E.helpless(mob) === false, '0 生命值本身不给失防（仍须昏迷）');
+  const r = E.damage(mob, 1, '枪弹', { lethal: '低' });
+  ok(!r.killed && mob.st.down && !mob.st.dead, '0 血但未失防：受击后进入昏迷，而不是直接死');
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const victim = Sx.chars.find(c => c.name === '巡警');
+  victim.dist = Sx.hideout;
+  E.imprison(victim, Sx.hideout, { by: 'mafia', perm: false, bld: '窝点' });
+  ok(E.helpless(victim) === true, '被囚禁也给失防');
+}
+
+/* ─── 第 2-3 轮：特警进构筑（费用 6、上限 1）＋开局一位后空降的 A/B/C 命名 ─── */
+head('第 2-3 轮：特警命名与构筑数据');
+{
+  const swat = RULES.roles.find(r => r['名称'] === '特警');
+  ok(swat && String(swat['费用']) === '6', '特警构筑费用 6', swat && swat['费用']);
+  ok(swat && String(swat['牌堆供应数']).startsWith('1'), '特警牌堆供应上限 1（可进构筑）', swat && swat['牌堆供应数']);
+  E.newGame({ police: [['市长', 1], ['特警', 1]] });
+  const Sx = E.S;
+  const sw1 = Sx.chars.find(c => c.name === '特警');
+  ok(sw1 && sw1.tag === '特', '开局只有一名特警：无字母（显示「特警」）', sw1 && sw1.tag);
+  const sw2 = E.spawnSWAT('货场', 0);
+  ok(sw1.tag === '特A' && sw2.tag === '特B',
+    '之后空降一名特警：原先的变特警 A，新来的成特警 B', `${sw1.tag}/${sw2.tag}`);
+  const sw3 = E.spawnSWAT('墓园', 1);
+  ok(sw1.tag === '特A' && sw2.tag === '特B' && sw3.tag === '特C',
+    '再空降一名：A/B/C 顺延', `${sw1.tag}/${sw2.tag}/${sw3.tag}`);
 }
 
 /* ─── 10. 整局推进 ─── */

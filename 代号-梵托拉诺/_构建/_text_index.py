@@ -84,7 +84,7 @@ def build_doc():
     L.append('> 它只回答一件事：「这句话写在哪一行？」改了它，游戏里一个字都不会变。')
     L.append('> **要改文案 → 去 `文案/界面.md`（有键的）或 `文案/散落文案.md`（整句的）。**')
     L.append('>')
-    L.append(f'> 重新生成：`python _构建/_text_index.py`　·　生成时间：{now}')
+    L.append(f'> 最后更新：{now}（北京时间）　·　重新生成：`python _构建/_text_index.py`')
     L.append('')
     L.append('## 先说结论：文案一共住在四个地方')
     L.append('')

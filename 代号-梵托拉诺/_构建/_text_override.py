@@ -24,6 +24,7 @@
 宁可在构建时报错，也不要安静地漏掉一句 —— 那正是「改了文档却没生效」的老毛病。
 """
 
+import datetime
 import io
 import os
 import re
@@ -273,7 +274,8 @@ def render(sources, path):
     for e in prev:
         if not is_blank(e['dst']):
             by_src.setdefault((e['file'], e['src']), []).append(e['dst'])
-    out = [DOC_HEAD]
+    now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
+    out = [DOC_HEAD, f'> 最后更新：{now}（北京时间）　·　本表由构建刷新（原文＝当前源码，改为＝空）', '']
     total = 0
     for name, src in sources.items():
         rows = collect(src, name)

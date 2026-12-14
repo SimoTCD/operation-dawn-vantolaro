@@ -1681,10 +1681,18 @@ STATES.forEach(s => { ST_DEF[s.id] = s; });
    ★ 加新状态时唯一的义务：说明里用「陷入 <某个状态的名称> 状态」这句话。 */
 const ST_GIVES = {};      // 源状态 id → [它给予的状态 id]
 const ST_GIVEN = {};      // 被给予的状态 id → [源状态 id]
+/* 说明里写「陷入A和B状态」／「陷入A、B状态」都认（第 2-3 轮新增失防之后，
+   昏迷／被囚禁的说明是「陷入失能和失防状态」—— 旧解析只认单数「陷入失能状态」）。 */
 STATES.forEach(s => {
+  const note = String(s.note || '');
+  const names = [];
+  const re = /陷入([^。；\n]+?)状态/g;
+  let m;
+  while ((m = re.exec(note))) {
+    m[1].split(/[和、，,／/]/).forEach(x => { const v = x.trim(); if (v) names.push(v); });
+  }
   STATES.forEach(t => {
-    if (t.id === s.id) return;
-    if (!String(s.note || '').includes(`陷入${t.name}状态`)) return;
+    if (t.id === s.id || !names.includes(t.name)) return;
     (ST_GIVES[s.id] = ST_GIVES[s.id] || []).push(t.id);
     (ST_GIVEN[t.id] = ST_GIVEN[t.id] || []).push(s.id);
   });
@@ -1707,6 +1715,8 @@ const ST_TEST = {
   /* 「失能」是上位词：被打懵、被铐、昏迷、被扛着、关在牢里 —— 都算。
      死人除外：他已经不在局里，不再挂这个。 */
   incapacitated: c => !c.st.dead && (E.disabled(c) || !!c.st.jailed),
+  /* 失防（第 2-3 轮）：来源只有昏迷与被囚禁（数据表「失防」）。0 生命值本身只给昏迷。 */
+  helpless: c => E.helpless(c),
 };
 
 const ST_VARS = {
@@ -1976,7 +1986,7 @@ function itemDialog(c, i) {
   const body = `
     <div class="kv"><span class="k">类别</span><span class="v">${esc(d['类别'] || '—')}</span></div>
     <div class="kv"><span class="k">非法值</span><span class="v">${
-      ill ? `<b style="color:var(--c-ui-danger)">${ill}</b>　·　警方销毁它时获得 +1 支持度`
+      ill ? `<b style="color:var(--c-ui-danger)">${ill}</b>　·　警方每次使用 −${ill}　·　销毁 +1 支持度`
           : '不违法'}</span></div>
     ${rows}
     ${act ? `<div class="kv"><span class="k">现在</span><span class="v">${

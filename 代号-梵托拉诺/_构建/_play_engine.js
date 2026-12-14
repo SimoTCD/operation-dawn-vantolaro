@@ -325,16 +325,19 @@ const byId = id => S.chars.find(c => c.id === id);
 const alive = c => !c.st.dead;
 const disabled = c => c.st.dead || c.st.down || c.st.stun || c.st.restraint || !!c.st.carriedBy;
 const canBePicked = c => alive(c) && !disabled(c) && !c.st.jailed;
+/* 「失防」（第 2-3 轮，数据表「状态」页新状态）：受到任何实际伤害立即死亡。
+   来源只有两个（数据表「失防」的结束条件：「源状态结束时同步结束」）：
+   昏迷（含昏迷＋濒死）与被囚禁。0 生命值本身只给昏迷，不给失防。 */
+const helpless = c => !!(c && (c.st.down || c.st.jailed));
 
-/* 谁能休养 —— 和「谁能激活」不是同一张名单。
-   §5.7 / §6.5 必须能自洽：休养是解除震慑的唯一手段，所以被震慑的人必须能休养。
-   被关在警察局／窝点的人也一样（监狱里的已经永久移出，走不到这里）。
-   昏迷、被制伏、被携带、濒死仍然不行 —— 那不是歇一下能解决的事。 */
+/* 谁能休养（第 2-3 轮用户口径，数据表「回合」页同步）：
+   **失能只会导致无法被激活；有且只有昏迷才会导致无法休养 ——
+   只要不处于昏迷状态就总是可以休养**（已被淘汰／已入狱的除外：dead 已挡）。
+   于是被震慑、被制伏、被携带、被囚禁（包括笼里的）都能休养；
+   昏迷（含昏迷＋濒死）不能。 */
 const canRest = c => {
-  if (!c || !alive(c) || c.st.down || c.st.dying || c.st.carriedBy) return false;
-  if (c.st.jailed) return true;                 // 监狱的 jailed 已被标记 dead，上面就挡住了
-  if (c.st.restraint) return false;
-  return c.st.stun || canBePicked(c);
+  if (!c || !alive(c) || c.st.down) return false;
+  return true;
 };
 
 const capLeft = k => Math.max(0, DIST[k].cap - S.caps[k].p - S.caps[k].m - S.capsDead[k]);
@@ -601,7 +604,9 @@ function takeFromCell(v, by) {
   v.st.restraint = true;
   S.jail = S.jail.filter(j => j.id !== v.id);
   if (rec) {
-    const N = tierN(v.tier);
+    /* 撤回当初真的加/扣的那一笔（第 2-3 轮：监狱翻倍但监狱不可提押；
+       这里仍用 rec.n 记录实际分值，警察局 1/2/5、窝点 1/2/5）。 */
+    const N = rec.n || tierN(v.tier);
     if (rec.by === 'police') opinion(-N, `提押 ${NM(v)}·${v.tier}（离开${rec.dist}，囚禁加分撤回）`);
     else opinion(N, `转移 ${NM(v)}（离开窝点，囚禁扣分撤回）`);
   }
@@ -978,11 +983,13 @@ function damage(target, amount, type, opts) {
   (target.hits = target.hits || []).push({ by, amount: raw, type, lethal, item, t: S.turn });
   if (target.hits.length > 12) target.hits.shift();
 
-  /* 处于 0 血或昏迷 → 再挨任何实伤即死（§9.8）。
-     死因写「生命值为 0 时受到伤害」而不是「补刀」——「补刀」是俗称，
+  /* 处于失防状态（昏迷／被囚禁）→ 再挨任何实伤即死（数据表「状态·失防」）。
+     0 生命值本身只给昏迷；昏迷给失能＋失防；被囚禁也给失能＋失防。
+     所以判据是**此刻是否处于失防**（helpless），不再直接看 hp === 0。
+     死因写「处于失防状态时受到伤害」而不是「补刀」——「补刀」是俗称，
      规则里没有这个动作（用户 2026-12-12 第 19 轮的话）。 */
-  if (hit && (before === 0 || target.st.down)) {
-    kill(target, `${lethal}致命·生命值为 0 时受到伤害`, by.camp);
+  if (hit && helpless(target)) {
+    kill(target, `${lethal}致命·处于失防状态时受到伤害`, by.camp);
     return { real, hit, killed: true };
   }
   if (target.hp === 0 && dmg > 0) {
@@ -1063,30 +1070,40 @@ function outOfPlay(c, why) {
   c.cuffedBy = null;
 }
 
-/* 死者的账（第 2-2 轮补上）：规则书 §10.4 一直写着这两条，
-   常量表里也一直有 `killOpinion` / `ransomExtra` 两格 —— 但**没有一行代码读它们**。
-   用户第一次体感实测就撞上了：马仔流血死掉，支持度一分没动
-   （`#83`，对局日志里看得一清二楚）。
-
-   · **击毙**：警方杀死一个黑方角色 → 支持度 +（`killOpinion`，任何方式，含补刀）。
-   · **撕票**：死者当时**被囚禁** → 再 +（`ransomExtra`，向警方）。
-     「杀囚犯比杀警察更难看」——所以那 +1 不看是谁动的手。
-
-   「谁杀的」分两种情形：
-     ① 有一记**打在身上的最后一下**（`damage()` 把出手方传进来）→ 就是它；
-     ② 没有出手人（失血／濒死倒计时走完、自爆）→ 沿用**最后一次伤害**的来源
-        （`lastBy.camp`）—— 流血而死是那一枪的后果，账不该凭空消失。
-   撕票只认 ①：人在牢里流血死掉，不是谁「撕」了他。 */
-function kill(c, why, bySide) {
+/* 死者的账（第 2-3 轮口径重写；旧口径见 git 历史）。
+   用户把两句话改清楚了：
+     · **黑方角色死亡**：因任意原因死亡（用炸药自爆除外），且该角色**没有正被囚禁在警察局中**
+       → 警方支持度 +1。不再问「谁杀的」——血债/击毙这类关于凶手的问题在这一条里不存在。
+     · **被囚禁的警方角色死亡**：一名警方角色死亡时，如果正被囚禁在黑方窝点中
+       → 警方支持度额外 +1。不再用「撕票」这个不规范的说法。
+   两件事都在 kill() 里统一结算（任何死因都会走这里）：
+     ① 黑方角色：`killOpinion`（+1），自爆者本人除外；囚在警察局者除外。
+     ② 警方角色：`ransomExtra`（+1），仅当死于窝点囚禁中。
+   另外血债的「警方角色死亡」也从这里记账（见下），不再挂在伤害调用点上。 */
+function kill(c, why, bySide, flags) {
   if (c.st.dead) return;
+  flags = flags || {};
   const wasJailed = !!c.st.jailed;                 // 关着的人：出局时会把这面旗清掉
-  const explicit = bySide != null;
-  const killer = explicit ? bySide : ((c.lastBy && c.lastBy.camp) || null);
+  const jailRec = wasJailed ? (S.jail || []).find(j => j.id === c.id) : null;
+  const jailedInPoliceStation = !!(wasJailed && (
+    (jailRec && jailRec.by === 'police' && !jailRec.perm)
+    || (!jailRec && c.jailer === 'police')));
+  const jailedInHideout = !!(wasJailed && (
+    (jailRec && jailRec.by === 'mafia')
+    || (!jailRec && c.jailer === 'mafia')));
   c.st.dead = true;
   log('rule', `🪦 <u>${NM(c)} 死亡</u>（${why}）`);
   outOfPlay(c, '淘汰');
-  if (c.side === 'mafia' && killer === 'police') opinion(C.killOpinion, `击毙 ${NM(c)}`);
-  if (explicit && wasJailed) opinion(C.ransomExtra, `撕票 ${NM(c)}（杀死被囚禁者）`);
+  if (c.side === 'mafia' && !flags.selfdestruct && !jailedInPoliceStation) {
+    opinion(C.killOpinion, `黑方角色死亡 ${NM(c)}`);
+  }
+  if (c.side === 'police' && jailedInHideout) {
+    opinion(C.ransomExtra, `被囚禁的警方角色死亡 ${NM(c)}`);
+  }
+  if (c.side === 'police') {
+    const d = (C.bloodDebt && C.bloodDebt.policeDeath && C.bloodDebt.policeDeath[c.tier]) || 0;
+    if (d) blood(d, `警方角色死亡 ${c.name}（${c.tier}）`);
+  }
   /* 尸体不在牢里：囚禁登记一起撤，否则监狱里会一直躺着一具尸体。 */
   c.st.jailed = false; c.jailDist = null; c.jailer = null;
   S.jail = (S.jail || []).filter(j => j.id !== c.id);
@@ -1106,13 +1123,10 @@ function kill(c, why, bySide) {
   if (hasRole(c, 'godfather')) end('警方', '教父死亡');
 }
 
-/* 击杀带来的血债（黑方造成才计）。关键角色的账走「按事件」，不在这里重复记 */
-function onKilledBy(victim, bySide) {
-  if (bySide !== 'mafia') return;
-  if (victim.tier === '普通角色') blood(1, `击杀 ${victim.name}`);
-  else if (victim.tier === '高级角色') blood(2, `击杀 ${victim.name}`);
-  // 关键角色：由「一次伤害事件 +1」覆盖，不另计
-}
+/* ⛔ 停用（第 2-3 轮）：死亡血债已改由 kill() 统一按层级结算（任意死因，含警方角色），
+   「黑方击杀普通／高级角色 +1/+2」那条旧规则已被覆盖。保留这个函数只为旧引用不报错，
+   已没有任何调用点；恢复旧口径时把「按凶手阵营」的判据加回并重新挂到伤害调用点。 */
+function onKilledBy() { return false; }
 
 
 /* ─────────────────────────── 回合 ─────────────────────────── */
@@ -1554,6 +1568,18 @@ function check(c, actName, ctx) {
 /* ─────────────────────────── 执行 ─────────────────────────── */
 const bad = (why) => ({ ok: false, why });
 const hasItem = (c, n) => c.held.some(h => h.name === n) || c.equip.some(e => e.name === n);
+/* 第 2-3 轮 · D7 方案①：警方**每次使用**非法物品，支持度 -= 该物品的非法值。
+   判据只看「使用者是警方」＋「这件物品的非法值 > 0」；持有、拾取、装备、销毁都不扣
+   （销毁反而另走 +1 规则）。目前会扣的用法：截短霰弹枪 3、毒针 1、弹簧刀 1、绳索 1。
+   自爆／炸毁只有黑方能用（炸药非法值也是 0），所以那条路永远不扣。 */
+const illegalOf = (n) => parseInt(((def(n) || {})['非法值']), 10) || 0;
+function payIllegalUse(c, item) {
+  if (!c || c.side !== 'police' || !item) return 0;
+  const v = illegalOf(item);
+  if (!v) return 0;
+  opinion(-v, `警方使用了非法物品 ${item}`);
+  return v;
+}
 const consume = (c, n) => {
   const i = c.held.findIndex(h => h.name === n);
   if (i >= 0) c.held.splice(i, 1);
@@ -1706,6 +1732,7 @@ function performRaw(name, p) {
       }
       if (!seenBy(t, c.side)) return bad('你看不见目标（目标须已明置，或正被己方监视）');
       log('sys', `<b>${NM(c)}</b> 攻击 <b>${NM(t)}</b>（${atk.n}）`);
+      if (atk.w) payIllegalUse(c, atk.w);
       const res = damage(t, atk.dmg, atk.type, { ignoreArmor: atk.ignore, lethal: atk.lth, by: c, item: atk.n });
       if (atk.w === '电击枪' && res.real > 0) stun(t, '电击枪');
       if (atk.w === '毒针') {
@@ -1716,7 +1743,6 @@ function performRaw(name, p) {
       if (atk.consume) consume(c, atk.w);
       // 血债：黑方打关键角色，一次结算 +1（被挡也算）
       if (c.side === 'mafia' && t.tier === '关键角色') blood(1, `对 ${NM(t)} 的伤害事件`);
-      if (res.killed) onKilledBy(t, c.side);
       /* 露不露脸只看「这次攻击带不带暗袭」（第 19 轮：没有「补刀」这条旁路）。 */
       const whyQuiet = silentWhy(c, t, atk);
       if (whyQuiet) log('sys', `${NM(c)} 未因这次攻击明置（${whyQuiet}）`);
@@ -1793,7 +1819,7 @@ function performRaw(name, p) {
              现在人自由了、铐子留在原地 —— 以前这里直接清 restraint，束具凭空消失。 */
           dropBound(v, c.dist);
           S.jail = S.jail.filter(x => x !== j);
-          const N = tierN(v.tier);
+          const N = j.n || tierN(v.tier);
           if (j.by === 'police') opinion(-(N + 1), `${NM(v)} 被救走（−N−1）`);
           else opinion(N - 1, `${NM(v)} 被救走了（警方因该角色被囚禁而失去的支持度被有损地退还了，损失量为 1）`);
           log('rule', `<b>${NM(v)}</b> 获救，落在 ${c.dist}`);
@@ -1919,6 +1945,7 @@ function performRaw(name, p) {
       const tools = bindsOf(c);
       if (!tools.length) return bad('需要一件束具');
       const tool = tools.indexOf(p.tool) >= 0 ? p.tool : tools[0];
+      payIllegalUse(c, tool);
       consume(c, tool);
       restrain(t, c.id, tool);
       reveal(c, '制伏'); reveal(t, '被制伏');
@@ -1987,9 +2014,9 @@ function performRaw(name, p) {
       const pierce = !eff || /无视防具/.test(eff);
       const lth = eff ? lethalOf(eff) : '高';
       log('sys', `<b>${NM(c)}</b> 狙击了 <b>${NM(t)}</b>（造成 ${dmg} 点${dtype}伤害${pierce ? '，无视防具' : ''}）`);
+      payIllegalUse(c, '狙击步枪');
       const res = damage(t, dmg, dtype, { ignoreArmor: pierce, lethal: lth, by: c, item: '狙击步枪' });
       if (c.side === 'mafia' && t.tier === '关键角色') blood(1, `对 ${NM(t)} 的伤害事件`);
-      if (res.killed) onKilledBy(t, c.side);
       const whyQuietS = silentWhy(c, t, { w: '狙击步枪' });
       if (whyQuietS) log('sys', `${NM(c)} 未因这次攻击明置（${whyQuietS}）`);
       else reveal(c, '当众开枪');
@@ -2005,7 +2032,6 @@ function performRaw(name, p) {
         /* 爆炸也是「一次伤害事件」：黑方炸到关键角色照样 +1 血债（被挡也算）。
            以前只有 attack/snipe 两个 case 计，自爆漏了 —— 实测里市长吃 3 点爆炸却不动血债。 */
         if (c.side === 'mafia' && v.tier === '关键角色') blood(1, `对 ${NM(v)} 的伤害事件（爆炸）`);
-        if (res.killed) onKilledBy(v, c.side);
       });
       /* E2（v1.6.4）：自爆还炸到了「不是棋子的人」。
          这一条不数尸体 —— 平民没有棋子，数不出来。数的是**这个区还剩多少空舆论容量**：
@@ -2019,7 +2045,7 @@ function performRaw(name, p) {
         blood(n, `自爆波及到了 ${c.dist} 的平民（该区还剩 ${emptyCap} 格空舆论容量，血债额外增长了 ${n} 格）`);
       }
       consume(c, '炸药');
-      kill(c, '引爆了炸药，自爆身亡', c.side);
+      kill(c, '引爆了炸药，自爆身亡', c.side, { selfdestruct: true });
       break;
     }
 
@@ -2138,6 +2164,13 @@ function tierN(tier) {
   if (tier === '高级角色') return C.imprison['高级'];
   return C.imprison['普通'];
 }
+/* 第 2-3 轮：囚入**监狱**（永久／淘汰）的支持度收益翻倍（普通 2 · 高级 4 · 关键 10）。
+   警察局（临时）与黑方窝点仍按 tierN（1 / 2 / 5）。 */
+function prisonN(tier) {
+  if (tier === '关键角色') return C.imprisonPrison['关键'];
+  if (tier === '高级角色') return C.imprisonPrison['高级'];
+  return C.imprisonPrison['普通'];
+}
 
 /* 敌方囚禁地点：黑方→警察局/监狱，警方→窝点（实测问题 10）。
    返回 {by, perm, bld}：by＝这一方能不能关人，perm＝监狱（永久，被淘汰），
@@ -2173,11 +2206,11 @@ function jailOption(carrier, victim) {
 function imprison(victim, k, place) {
   const by = place.by, perm = place.perm;
 
-  const N = tierN(victim.tier);
+  const N = (by === 'police' && perm) ? prisonN(victim.tier) : tierN(victim.tier);
   victim.st.jailed = true; victim.st.restraint = true;
   victim.st.carriedBy = null; victim.jailDist = k;
   victim.jailN = N; victim.jailer = by;
-  S.jail.push({ id: victim.id, by, dist: k, perm });
+  S.jail.push({ id: victim.id, by, dist: k, perm, n: N });
   /* 进了牢里就不再看得见、也不再盯人：两条监视边一起断。 */
   if (victim.watch) victim.watch = null;
   S.chars.forEach(x => {
@@ -2455,7 +2488,8 @@ function bonusRaw(id, p) {
       const t = byId(p.target);
       if (!t) return bad('无合法目标');
       if (!c.held.some(h => isBind(h.name))) return bad('需要绳索');
-      const tool = c.held.find(h => isBind(h.name)).name;
+      const tool = c.held.find(h => h.name && isBind(h.name)).name;
+      payIllegalUse(c, tool);
       consume(c, tool);
       restrain(t, c.id, tool);
       reveal(c, '制伏'); reveal(t, '被制伏');
@@ -2473,10 +2507,10 @@ function bonusRaw(id, p) {
         // 追击就是一次攻击 —— 手上有什么就用什么，不然「带枪去追」等于白带
         const atk = p.atk || { n: '近身攻击', dmg: 1, lth: '低', type: '无类型' };
         log('sys', `<b>${NM(c)}</b> 追击 ${NM(t)}（${atk.n}）`);
+        if (atk.w) payIllegalUse(c, atk.w);
         const res = damage(t, atk.dmg, atk.type, { ignoreArmor: atk.ignore, lethal: atk.lth, by: c, item: atk.n });
         if (atk.w === '电击枪' && res.real > 0) stun(t, '电击枪');
         if (atk.consume) consume(c, atk.w);
-        if (res.killed) onKilledBy(t, c.side);
       } else {
         /* 追击的制伏走普通制伏同一套前提（实测问题 9）：
            ① 追击者得有束具（或将来某个「不用束具也能铐」的特性）；
@@ -2486,6 +2520,7 @@ function bonusRaw(id, p) {
         if (!tools.length) return bad('需要一件束具');
         if (!disabled(t)) return bad('目标必须处于失能状态才能被制伏');
         if (t.st.restraint || t.st.jailed) return bad('目标已被制伏或囚禁');
+        payIllegalUse(c, tools[0]);
         consume(c, tools[0]);
         restrain(t, c.id, tools[0]);
         log('rule', `${NM(c)} 追击制伏 ${NM(t)}`);
@@ -2637,7 +2672,7 @@ global.E = {
   /* 调试：透支行动（第 15 轮） */
   setOverdraft, isOverdraft,
   /* 读取 */
-  byId, alive, disabled, canBePicked, canRest, seenBy, watchedBy, monitorCovers, monitorLive, guardAt, skynetFor, isProtected, protectedByAura, missing, sealedFromWatch, mayorSealedInWatchScope, lookedUp, camAt, hasCam, camFeeds, assignTags,
+  byId, alive, disabled, helpless, canBePicked, canRest, seenBy, watchedBy, monitorCovers, monitorLive, guardAt, skynetFor, isProtected, protectedByAura, missing, sealedFromWatch, mayorSealedInWatchScope, lookedUp, camAt, hasCam, camFeeds, assignTags,
   NM, wake, downed, dying, checkHideout, tickCountdowns, dump, load, GAME_VERSION, SAVE_FORMAT,
   BLDG_AT, isDown,
   capLeft, capFull, totalCap, totalUsed,
