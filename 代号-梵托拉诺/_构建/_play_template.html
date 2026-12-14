@@ -2004,6 +2004,11 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
 }
 .tipbox.in{opacity:1;pointer-events:auto;transform:translateY(0)}
 .tipbox .tx{min-width:0;padding-bottom:2px}
+/* 「提示：」这个标签（第 2-1 轮）。用户的原话是：短提示和「等你点地图」的横幅
+   一起出现时，那条倒计时**看起来像时限**。两个补救办法他都提了，这里都做了：
+   ① 倒计时条不可见（见下面 .pbar）；② 前面明写「提示：」—— 它只是一句话，
+   不是在等你输入。标签压一档灰度：它是标签，不是内容。 */
+.tipbox .lb{color:var(--c-ui-textDim);margin-right:.1em}
 .tipbox .x{
   flex:none;width:calc(20px * var(--ui));height:calc(20px * var(--ui));
   display:flex;align-items:center;justify-content:center;border-radius:2px;
@@ -2012,7 +2017,12 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
 .tipbox .x:hover{color:var(--c-ui-text);background:var(--c-ui-hover)}
 .tipbox .x svg{width:11px;height:11px}
 /* （原来的 .tbtns / .tb-btn 已随「确定／取消」一起删掉） */
+/* 进度条（第 2-1 轮起**不可见**，但计时照旧）：`display:none` 只拿走像素，
+   `tip()` 里那条 setTimeout 仍然按时收场。为什么留一个看不见的进度条、
+   而不是把逻辑删掉：它以后可能还要用（比如真正的限时确认），
+   而删掉之后「为什么提示会自己消失」就没有一处记录了。 */
 .tipbox .pbar{
+  display:none;
   position:absolute;left:1px;bottom:1px;height:2px;width:calc(100% - 2px);
   background:var(--c-ui-focus);opacity:.42;border-radius:0 0 2px 2px;
   transform-origin:left center;transform:scaleX(1);

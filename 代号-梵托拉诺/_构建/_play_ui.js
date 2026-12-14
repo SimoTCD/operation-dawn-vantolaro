@@ -662,7 +662,7 @@ function renderMeters() {
         <span class="mval ${cls}">${spTxt}</span>
         <span class="mnote">${supDesc(sp)}</span>
       </div>
-      <div class="sbar fine" style="margin-top:7px">${bar}${ticks}</div>
+      <div class="sbar fine" data-sp="${sp}" style="margin-top:7px">${bar}${ticks}</div>
     </div>
     <div class="mrow bloodrow">
       <span class="mlabel">血债</span>
@@ -704,21 +704,26 @@ function syncStripH() {
   if (h > 40) document.documentElement.style.setProperty('--strip-h', Math.ceil(h) + 'px');
 }
 
-/* 刻度线为什么「粗细不均」，怎么才真的匀（第 5 轮重做，第三次）。
+/* 刻度线怎么排才算「匀」，以及为什么最后选了这个（第 5 轮 → 第 2-1 轮重定）
    ────────────────────────────────────────────────────────────────
-   第一版：71 根线按百分比摆（left: i/70 %）。步长 5.28px，每根都落在
-           小数坐标上，浏览器把 1px 的线摊到相邻两颗像素各涂一半 —— 深浅不一。
-   第二版：把每根**推到最近的整像素**。会好一点，但根本问题没解决：
-           推完之后任意两根之间仍然差 1px（4px、5px、4px…），
-           屏幕上读起来就是「疏密不均」，而且「整像素」是按 CSS 像素算的，
-           手机 DPR=3 时整 CSS 像素＝3 设备像素，线反而更粗更糊。
-   这一版：**让步长本身是整数个设备像素**，尺子的宽度跟着步长定。
-           70 段 × step ＝ 尺宽；于是 71 根线等距、每根都落在像素边界上。
-           DPR 一并算进去：步长取 floor(可用宽 × DPR ÷ 70)，再除回 DPR。
-           代价是尺子比容器短几个像素（最多 70×(1/DPR) ≈ 23 个 CSS 像素 @DPR3），
-           换来的是**每一根都一样**。用户宁可尺子短一点，也不要忽粗忽细。
-   另外把尺子的左边缘也对齐到设备像素 —— 否则整排线一起「软」，虽然均匀，
-   但看起来像蒙了一层灰。 */
+   · 第一版：按百分比摆（i/70）。步长 5.83px，每根都落在小数坐标上，
+     浏览器把 1px 摊到相邻两颗像素上各涂一半 —— **深浅不一**。
+   · 第二版：每根**各自**推到最近的整像素。线一样黑了，但间距成了 5、6、5…
+     —— 被判定「疏密不均」。
+   · 第三版（用了很久）：**让步长本身是整数设备像素**，70 段 × step 就是尺宽。
+     线绝对等距、绝不含糊 —— 代价是尺子比容器短一截：实测容器 408，
+     step 只有 5，刻度只铺到 350，**右边空了 58px**。为了「零点在正中」，
+     色块于是按百分比从 50% 起 —— 而零点（第 35 根）实际在 175px，
+     色块却从 204px 起。**这就是用户报的「不从正中间出发」**（差 29px，
+     而且留空的那 58px 让整把尺看起来被挤在左边）。
+   · 这一版反过来取舍：**尺身铺满（100%），每一根刻度各自对齐设备像素**
+     （`round(i × 宽 × DPR ÷ 70) ÷ DPR`）。于是
+       ① 每根线都落在设备像素边界上 —— 深浅一致（回到第二版的好处）；
+       ② 尺身铺满、零点正好在正中（第 35 根 = 半宽）—— 用户这次要的；
+       ③ 代价只剩「间距差 1 个设备像素」：DPR1 时 58 个 6px 配 12 个 5px，
+          而 DPR≥2 时差的是半个 CSS 像素以下，肉眼谈不上。
+     色块也改走这套坐标：两端**直接取对应刻度的坐标**，所以「10 点」的色块
+     右端永远落在第 45 根刻度上，不会和尺对不上。 */
 function layTicks() {
   const sb = document.querySelector('#meters .sbar');
   if (!sb) return;
@@ -727,22 +732,26 @@ function layTicks() {
   if (avail < 140) return;            // 面板还没显示（竖屏别的标签页）：下次渲染再对齐
   const N = 70;                       // −35…+35 共 71 根，70 段
   const dpr = window.devicePixelRatio || 1;
-  const stepDev = Math.max(2, Math.floor(avail * dpr / N));   // 整数设备像素
-  const step = stepDev / dpr;                                // 换回 CSS 像素
-  /* ★ 第 8 轮：尺身要**两端对齐**（用户：「右边没有和右对齐的提示文字对齐」）。
-     以前把尺身宽度写成 N*step，于是它比容器短 0–23px（DPR3 时最多短 23）——
-     刻度是整齐了，尺却缩了一截，右端悬在半空。
-     现在尺身铺满（100%），只让**刻度**按整数设备像素排：末端那点余量留在尺身上，
-     没有数字、没有刻度，看不出来；左端仍然是设备像素对齐的。 */
-  sb.style.width = '100%';
-  /* 左边缘对齐设备像素：量一次、补一个亚像素的 margin */
+  /* 左边缘对齐设备像素：量一次、补一个亚像素的 margin ——
+     否则整排线一起「软」，虽然均匀，但看起来像蒙了一层灰。 */
   sb.style.marginLeft = '0px';
   const r0 = sb.getBoundingClientRect();
   const snap = Math.round(r0.left * dpr) / dpr - r0.left;
   sb.style.marginLeft = snap.toFixed(2) + 'px';
+  const W = sb.clientWidth || avail;          // 尺身实际宽度（已铺满）
+  const P = (i) => Math.round(i * W * dpr / N) / dpr;   // 第 i 根刻度的 x（设备像素对齐）
   sb.querySelectorAll('.tick').forEach((el, i) => {
-    el.style.left = (i * step).toFixed(2) + 'px';
+    el.style.left = P(i).toFixed(2) + 'px';
   });
+  const f = sb.querySelector('.f');
+  if (f) {
+    const RANGE = 35;
+    const sp = Math.max(-RANGE, Math.min(RANGE, Number(sb.dataset.sp) || 0));
+    const a = P(RANGE + Math.min(0, sp));     // 负值的左端
+    const b = P(RANGE + Math.max(0, sp));     // 正值的右端
+    f.style.left = a.toFixed(2) + 'px';
+    f.style.width = Math.max(0, b - a).toFixed(2) + 'px';
+  }
 }
 
 /* 血债每一格的说明。用数组存键名，不拼字符串 —— 体检脚本是按字面量
@@ -1676,7 +1685,9 @@ function stFill(s, c, id) {
 }
 function stBadge(id, c) {
   const d = ST_DEF[id];
-  return d ? stFill(d.badge || d.name, c, id) : '';
+  /* 第 2-1 轮：两栏合并之后，只有「状态行」文本的那几条（被制伏／昏迷／濒死…）
+     也要能画成徽章 —— 依次退回 badge → line → name。 */
+  return d ? stFill(d.badge || d.line || d.name, c, id) : '';
 }
 /* 一颗徽章上写什么：表里的徽章文本 ＋ 倒计时那半个记号（第 16 轮）。
    为什么把后缀挪到徽章上：父状态被提升成徽章之后，状态行不再重复它 ——
@@ -1713,81 +1724,59 @@ function nameMarks(c) {
   return out.join('');
 }
 
-function stateTags(c) {
+/* 现在成立的状态，**一份清单**（第 2-1 轮）。
+   为什么重写：以前「徽章」和「状态行」各走一遍 STATES、各有一套筛法 ——
+   父状态优先后，徽章把「被制伏／昏迷／被震慑」顶了上去，状态行于是常常只剩
+   一句「正常」，两栏说的其实是同一件事（用户：「界限依然模糊不清」）。
+   现在**只留一排徽章**，徽章和文字摘要（功能栏、日志、导出、地图提示）
+   都从这一份清单里取，顺序也一样 —— 看到的和读到的不会再打架。
+   `posKind` 的用处只剩两个：`name`（长在名字旁）与 `noun`（只进帮助页）。 */
+function stateList(c) {
+  if (inPrison(c)) return [{ id: 'imprisoned', dim: false }];
+  /* 死亡是「这个人已经不在局里」，不再往下挂一串「被囚禁 · 濒死」。 */
+  if (c.st.dead) return [{ id: 'dead', dim: false }];
+  const src = stSources(c).filter(id => !(id === 'carried' && missingOf(c)));
   const out = [];
-  const src = stSources(c);
+  /* 去重是必须的（实测：被制伏 ＋ 昏迷 各出现两次）。原因很直白 ——
+     这两条既是「失能」的源状态（在 incapacitated 那一支里被推一遍），
+     自己又会在下面这一轮被推一遍。以前徽章栏只收 badge/both，同一条走不到两处；
+     合并之后所有处境都走这一轮，于是必须在这儿拦。 */
+  const seen = new Set();
+  const add = (id, dim) => { if (seen.has(id)) return; seen.add(id); out.push({ id, dim }); };
   STATES.forEach(s => {
-    if (s.posKind !== 'badge' && s.posKind !== 'both') return;
+    if (s.posKind === 'name' || s.posKind === 'noun') return;
     const t = ST_TEST[s.id];
     if (!t || !t(c)) return;
-    /* 入狱的人同时也是 `st.dead`（引擎里「永久移出」就是标死，§6.10）。
-       不挡这一颗，名片上会并排出现「已入狱 · 已死亡」——
-       玩家会读成「他在牢里又死了」。 */
-    if (s.id === 'dead' && inPrison(c)) return;
-    /* ★ 父状态优先（第 16 轮 · S1）：失能是个上位词，它永远由某个具体状态给出。
+    if (s.id === 'carried' && missingOf(c)) return;
+    /* ★ 父状态优先：失能是个上位词，它永远由某个具体状态给出。
        徽章上写「被震慑」而不是抽象的「失能」—— 玩家问的是「他为什么不能动」。
        设置里要求两者都显示时，那颗「失能」淡一档跟在后面。 */
     if (s.id === 'incapacitated') {
       if (src.length) {
-        src.forEach(id => out.push(stTag(id, c)));
-        if (PREFS.stBoth) out.push(stTag('incapacitated', c, true));
-        return;
+        src.forEach(id => add(id, false));
+        if (PREFS.stBoth) add('incapacitated', true);
+      } else {
+        add('incapacitated', false);
       }
-      out.push(stTag('incapacitated', c));
       return;
     }
-    out.push(stTag(s.id, c));
+    add(s.id, false);
   });
   return out;
 }
-/* 状态**行**拆成「段」（第 16 轮 · S1 方案 A）：每段都是一个可以点开的状态。
-   文本仍然是 `statusText()` 拼出来的那一句 —— 两者同源，
-   不会出现「卡片上写着被震慑、点开的却是别的东西」。 */
-function stateSegs(c, dropUp) {
-  /* 先判「已入狱」，再判死亡。
-     引擎里把人送进监狱会把他标成 `st.dead`（永久移出游戏，§6.10），
-     所以这两条同时成立 —— 而死亡那条原来排在最前面，
-     于是**送进监狱的人一律显示「已死亡」**（2026-12-11 用户实测）。
-     对玩家来说这是两件事：一个是被打死了，一个是被关进新城、再也回不来。 */
-  if (inPrison(c)) {
-    return [{ id: 'imprisoned', text: stFill((ST_DEF.imprisoned && (ST_DEF.imprisoned.line || ST_DEF.imprisoned.badge)) || '', c, 'imprisoned') }];
-  }
-  /* 死亡是「这个人已经不在局里」，不再往下挂一串「被囚禁 · 濒死」。 */
-  if (c.st.dead) {
-    return [{ id: 'dead', text: stFill((ST_DEF.dead && (ST_DEF.dead.line || ST_DEF.dead.badge)) || '', c, 'dead') }];
-  }
-  /* dropUp：名片上那一条要跳过「已经上了徽章」的父状态，免得同一句话写两遍。
-     列表、日志里的一句摘要（`statusText`）不跳 —— 那里没有徽章可看。 */
-  const up = dropUp ? stSources(c) : [];
-  const out = [];
-  STATES.forEach(s => {
-    if (s.posKind !== 'line' && s.posKind !== 'both') return;
-    const t = ST_TEST[s.id];
-    if (!t || !t(c)) return;
-    if (s.id === 'carried' && missingOf(c)) return;
-    if (up.includes(s.id)) return;
-    out.push({
-      id: s.id,
-      text: stFill(s.line || s.badge || s.name, c, s.id)
-        + (ST_SUF[s.id] ? ' ' + ST_SUF[s.id](c) : ''),
-    });
-  });
-  return out;
+
+function stateTags(c) {
+  return stateList(c).map(x => stTag(x.id, c, x.dim));
 }
+/* 文字摘要（功能栏那一行、日志、导出、调试页都读它）。
+   跟徽章栏同一份清单 —— 所以「看到的」和「读到的」永远一致。 */
 function statusText(c) {
-  const segs = stateSegs(c, false);
-  return segs.length ? segs.map(x => x.text).join(' · ') : L('st.normal');
-}
-/* 名片上的那一行：每一段包成一个「看着像文字」的可点链接（点线在下划线上）。
-   返回 '' 的意思是「这一行不用画」—— 两种情况：什么状态都没有（交给 `st.normal`），
-   或者全部都被提升到徽章上了（那就没必要再写一遍）。 */
-function stateLineHTML(c) {
-  const segs = stateSegs(c, true);
-  if (segs.length) {
-    return segs.map(x =>
-      `<span class="stlnk" data-st="${esc(x.id)}" data-cid="${esc(c.id)}">${esc(x.text)}</span>`).join(' · ');
-  }
-  return stSources(c).length ? '' : esc(L('st.normal'));
+  const L2 = stateList(c).map(x => {
+    const d = ST_DEF[x.id] || {};
+    return stFill(d.line || d.badge || d.name || '', c, x.id)
+      + (ST_SUF[x.id] ? ' ' + ST_SUF[x.id](c) : '');
+  });
+  return L2.length ? L2.join(' · ') : L('st.normal');
 }
 
 /* ── 徽章 / 物品点开（N3）────────────────────────────────────────
@@ -1958,12 +1947,9 @@ function charCard(c, withBtns) {
   const armor = c.equip.reduce((t, e) => t + (e.dur || 0), 0);
   const onMe = S().chars.filter(x => x.st.carriedBy === c.id);
 
-  /* 徽章只放上位／身份性的那几颗；具体状态在下面那行「状态」文字里。
-     两处都读数据表「状态」页的「位置」列，不在这里挑。 */
+  /* 徽章＝**此刻的全部处境**（第 2-1 轮合并：以前还分「徽章／状态行」两栏，
+     父状态优先之后两栏说的往往是同一件事，用户说界限模糊）。 */
   const tags = stateTags(c);
-  /* 状态行：每段可点（第 16 轮 S1）。父状态被提升到徽章之后，这一行可能是空的 ——
-     空就**不画这一行**，不要留一个只有「状态」两个字的空档。 */
-  const stLine = stateLineHTML(c);
 
   const equip = c.equip.length ? c.equip.map(e =>
     `<div class="itm"><span class="nm">${esc(e.name)}</span><span class="du">耐久 ${e.dur}</span></div>`).join('')
@@ -1990,7 +1976,6 @@ function charCard(c, withBtns) {
     </div>
     <div class="hprow">${pips}<span class="hppt">${c.hp}${armor ? ` (+${armor})` : ''}/${c.maxHp}${lostMax ? `（上限 −${lostMax}）` : ''}</span></div>
     <div class="tags">${tags.join('')}</div>
-    ${stLine ? `<div class="kv"><span class="k">状态</span><span class="v">${stLine}</span></div>` : ''}
     ${onMe.length ? `<div class="kv"><span class="k">携带</span><span class="v">${onMe.map(x => esc(x.name) + nmSup(x)).join('、')}　·　${L('drop.free')}</span></div>` : ''}
     <div class="kv"><span class="k">特性</span><span class="v">${md(c.role || '无')}${
       c.st.gfUsed ? `<span class="stlnk" style="margin-left:6px;cursor:default;text-decoration:none;color:var(--c-ui-textFaint)">${L('gf.used')}</span>` : ''}</span></div>
@@ -3237,10 +3222,15 @@ function tip(msg, ms, onClose) {
      以前这里还挂过「确定／取消」两颗按钮做二次确认 —— 去掉了：
      能用鼠标的时候，玩家直接去右边栏点动作就好，凭两颗按钮再确认一遍
      既难看也多余。二次确认改由**再按一次同一个快捷键**完成。 */
-  tx.innerHTML = rich(msg);
+  /* 「提示：」是**标签**，不是文案的一部分（第 2-1 轮）。
+     加它的理由：短提示和顶部横幅同时出现时（点「搜查后追击」、用附赠动作攻击、
+     急救员急救…），一条会自己消失的浮窗读起来像「限时作答」。前面明写「提示：」，
+     加上倒计时条已隐藏，两件事一起说清「这只是一句话」。 */
+  tx.innerHTML = `<span class="lb">${esc(L('tip.label'))}</span>` + rich(msg);
   box.hidden = false;
   const life = Math.max(500, ms || PREFS.tipMs || PREFS_DEFAULT.tipMs);
-  // 进度条：先归零宽度再启动过渡，否则连点两次时它不会从头走一遍
+  /* 进度条仍在走，但**不可见**（CSS 里 display:none）。留着它是因为
+     「这条提示什么时候自己走」只有这一处记录；哪天真要限时确认，摘掉一行就好。 */
   bar.style.transition = 'none';
   bar.style.transform = 'scaleX(1)';
   void bar.offsetWidth;
@@ -5176,7 +5166,11 @@ function keyAsk(kLab, text, fn, act, keys) {
   CFM = { key: list[0], keys: list, fn, t: Date.now() + ASK_MS, gen, act: act || null, at: Date.now() };
   /* 「拿在手上还没落地」的那一格亮绿 —— 二次确认也是「还没落地」的一种。 */
   paintHold();
-  tip(text, ASK_MS, null, () => {
+  /* ★ 第 2-1 轮顺手修的真 bug：这个回调以前是**第 4 个**参数，而 `tip()`
+     只收三个（msg, ms, onClose）—— 于是它每次都被丢掉：提示自己走完以后
+     CFM 没清、那一格绿也没还，界面停在一个「还在等你确认」的样子上。
+     键盘再按同一个键时靠时间戳兜住了，所以平时只是看着脏，不是死锁。 */
+  tip(text, ASK_MS, () => {
     /* 自己消失（或点了叉号）：这次操作作废。代次对不上说明已经被换掉/取消了。 */
     if (CFM.gen === gen) { CFM = { key: '', keys: [], fn: null, t: 0, gen: 0, act: null, at: 0 }; paintHold(); }
   });

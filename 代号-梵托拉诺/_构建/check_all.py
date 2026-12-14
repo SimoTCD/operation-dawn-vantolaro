@@ -752,7 +752,9 @@ SCATTER_CAP = {
     #                  这是**为读表而减**，不是删文案。
     # 357 → 356（v1.6.34，第 21 轮）：`已用过` 这三个字搬进 文案/界面.md 的
     #   `act.used.short` —— 它现在还要在短提示里用一份（act.used.why），写两遍就会走样。
-    '_play_ui.js': 356,
+    # 356 → 355（v1.6.36，第 2-1 轮）：名片上那行「状态」并进徽章栏，
+    #   于是 `状态` 这个标签字面量消失了（状态清单改成 stateList() 一份）。
+    '_play_ui.js': 355,
     # 493 → 499（v1.6.0）：假证件「出示了假证件」、搜查「一个人也没搜出来」、
     # 以及「手上放不下（最多 3 件非一次性物品）」这类新规则自带的日志。
     # 499 → 503（v1.6.2）：淘汰那条规则的日志（「已被淘汰，无法监视」「手上空了」）。
@@ -899,6 +901,67 @@ def check_tip(tpl, ui):
         fail('轻提示', 'tip() 里没有调用 syncTopH() —— 换字号后位置不会重算')
     if "replace(/\\\\n/g, '<br>')" not in ui:
         fail('轻提示', 'rich() 的「\\n → <br>」不见了 —— 强制换行会失效（且不报错）')
+
+
+    # ③ 倒计时条必须**看不见**（第 2-1 轮）：它和「请点一个目标」的横幅同时出现时，
+    #    玩家会读成「必须在它走完之前选完」。计时仍然照旧，只是不画出来。
+    m = re.search(r'\.tipbox \.pbar\{([^}]*)\}', tpl)
+    if not m or 'display:none' not in m.group(1):
+        fail('轻提示', '倒计时条又看得见了 —— 它会被误读成「限时作答」'
+                      '（第 2-1 轮用户报的；要显示先想清楚它表示什么）')
+    # ④ 每条提示前面都要有「提示：」这个标签。它说明「这只是一句话」，
+    #    和横幅上的「请点一个目标」分工明确。
+    if "L('tip.label')" not in ui or 'class="lb"' not in ui:
+        fail('轻提示', 'tip() 不再加「提示：」标签 —— 会被读成一条待办指令')
+    # ⑤ tip() 只有三个参数。以前 keyAsk 把回调当第 4 个参数传进去，
+    #    被安静地丢掉：超时不取消、绿格不还。这里拦一句，提醒别再传第 4 个。
+    if re.search(r'tip\([^)]*,[^)]*,[^)]*,[^)]*\)', ui):
+        fail('轻提示', '有一处 tip() 传了 4 个参数 —— 第 4 个会被丢掉（签名是 msg, ms, onClose）')
+
+
+def check_meters(ui):
+    """支持度那把尺：**色块和刻度必须用同一套坐标**（第 2-1 轮用户报的 bug）。
+
+    「警方支持度不从正中间出发」的真因不是 50% 写错了，而是两个基准：
+    刻度被换成「整数设备像素的 i*step」，色块却还按容器的百分比摆。
+    尺子比容器短一截时（408 的容器、step 只有 5，刻度只铺到 350），
+    零点在 175、色块从 204 起 —— 差 29px。
+    现在两边都走 `P(i) = round(i·宽·DPR/70)/DPR`，尺身铺满、零点正好在正中。
+    """
+    i = ui.find('function layTicks()')
+    if i < 0:
+        return fail('支持度尺', 'layTicks() 不见了 —— 刻度与色块会各摆各的')
+    j = ui.find('\nfunction ', i + 1)
+    body = ui[i:j if j > 0 else len(ui)]
+    if 'Math.round(i * W * dpr / N) / dpr' not in body:
+        fail('支持度尺', '刻度不再对齐设备像素 —— 1px 的线会被摊成深浅不一（第 5 轮的老问题）')
+    if "sb.querySelector('.f')" not in body or 'f.style.left = a' not in body:
+        fail('支持度尺', '色块没有跟着刻度走 —— 会再次出现「不从正中间出发」')
+    if 'data-sp=' not in ui:
+        fail('支持度尺', '尺身上没有 data-sp —— layTicks() 不知道当前是多少点')
+
+
+def check_statebar(ui):
+    """名片上只剩**一排徽章**（第 2-1 轮，用户：「我略微倾向于仅保留徽章栏」）。
+
+    为什么钉住：以前「徽章栏」和「状态行」各走一遍状态表、各有一套筛法。
+    父状态优先之后，徽章把「被制伏／昏迷／被震慑」顶了上去，状态行于是常常
+    只剩一句「正常」—— 同一件事两处说，用户说「界限依然模糊不清」。
+    现在只有 `stateList()` 一份清单，徽章和文字摘要都从它取。
+    这条拦的是「有人再补一行状态文字」，一补就又变成两处说同一件事。
+    """
+    if 'function stateList(' not in ui:
+        return fail('状态一排', 'stateList() 不见了 —— 徽章和文字摘要会各走一套清单')
+    if 'stateSegs' in ui or 'stateLineHTML' in ui:
+        fail('状态一排', '名片上的「状态」那一行回来了 —— 它和徽章栏说的是同一件事')
+    if 'stateList(c).map(x => stTag' not in ui:
+        fail('状态一排', 'stateTags() 不再读 stateList() —— 两处清单迟早说不一样的话')
+    # 只看**角色名片**那一段：建筑卡上也有一个「状态」（完好／已炸毁），
+    # 那是另一件事，不该被这条拦。
+    i = ui.find('function charCard(')
+    j = ui.find('\nfunction ', i + 1)
+    if i > 0 and '<span class="k">状态</span>' in ui[i:j]:
+        fail('状态一排', '角色名片又画了「状态」这一行 —— 它和徽章栏说的是同一件事')
 
 
 def check_timetravel(ui):
@@ -1066,6 +1129,8 @@ def main():
     check_map_ink(tpl)
     check_defaults(ui, read(TXT))
     check_tip(tpl, ui)
+    check_statebar(ui)
+    check_meters(ui)
     check_timetravel(ui)
     check_whytips(ui, eng, read(TXT), R)
     check_offacts(ui, tpl)
@@ -1077,7 +1142,7 @@ def main():
     check_fresh()
 
     for sec in ('文案缺键', '动作面板', '附赠动作', '开局布置', '伤害类型', 'id', '旧名回潮', '相邻几何', '昼夜',
-                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '时光倒流', '不可用动作', '两句话'):
+                'JS 语法', 'JS 全局名', '散落文案', '文案覆盖', '文案死键', '产物', '默认值', '键盘键位', '轻提示', '状态一排', '支持度尺', '时光倒流', '不可用动作', '两句话'):
         rows = [m for s, m in FAIL if s == sec] + [m for s, m in WARN if s == sec]
         if not rows:
             continue
