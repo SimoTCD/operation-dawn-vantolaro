@@ -32,7 +32,7 @@ TEXT = _text_md.load(os.path.join(ROOT, '文案', '界面.md'))
 CELLS = json.load(open(os.path.join(BASE, '_cells.json'), encoding='utf-8'))
 ADJ = json.load(open(os.path.join(BASE, '_adj.json'), encoding='utf-8'))
 RULES = json.load(open(os.path.join(ROOT, '产出', 'rules.json'), encoding='utf-8'))
-SETS = json.load(open(os.path.join(BASE, '_sets.json'), encoding='utf-8'))  # 开局 set（双方各 4 套）
+SETS = json.load(open(os.path.join(BASE, '_sets.json'), encoding='utf-8'))  # 开局 set（双方各 5 套，第 2-4 轮各加一套）
 
 ORDER = ['墓园', '坡顶', '石板巷', '大拱门', '车站', '新城', '烟囱区', '钟楼',
          '河湾', '铁桥', '货场', '码头', '渔市', '滨海道']

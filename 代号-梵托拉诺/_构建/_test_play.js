@@ -374,7 +374,7 @@ ok(r.ok && r.jailed === 1, '押到新城 → 囚入监狱', JSON.stringify(r));
 ok(vic3.st.jailed && vic3.st.dead, '监狱 = 永久移出游戏（淘汰）');
 
 /* ─── 死者账（第 2-3 轮口径重写）───
-   ① 黑方角色因任意原因死亡（用炸药自爆除外），若没有正被囚禁在警察局 → 支持度 +1。
+   ① 黑方角色因任意原因死亡（死于炸药除外），若没有正被囚禁在警察局 → 支持度 +1。
    ② 警方角色死亡，若正被囚禁在黑方窝点中 → 支持度额外 +1。
    ③ 警方角色因任意原因死亡 → 血债 +1/2/5（普通/高级/关键）。
    旧的「击毙（警方杀死才 +1）」「撕票（被打死时被囚禁）」口径已被覆盖。 */
@@ -417,6 +417,20 @@ E.newGame(); E.beginTurn();
   const r = E.perform('selfdestruct', {});
   ok(r.ok && tb.st.dead, '恐怖分子自爆死亡', r.why);
   ok(!Sx.log.some(l => /黑方角色死亡/.test(l.msg || '')), '自爆者本人不计「黑方角色死亡」');
+}
+E.newGame(); E.beginTurn();
+{
+  /* 第 2-4 轮：被另一名黑方角色用炸药自爆炸死的黑方角色，也「死于炸药」→ 不 +1。 */
+  const Sx = E.S;
+  const tb = Sx.chars.find(c => c.roleId === 'bomber');
+  const ally = Sx.chars.find(c => c.side === 'mafia' && c.id !== tb.id && c.roleId === 'henchman');
+  Sx.chars.forEach(c => { if (c.id !== tb.id && c.id !== ally.id) c.dist = '墓园'; });
+  tb.dist = '货场'; ally.dist = '货场'; ally.hp = 1;
+  E.startAct(tb.id);
+  const r = E.perform('selfdestruct', {});
+  ok(r.ok && tb.st.dead && ally.st.dead, '自爆炸死同区的黑方同伙', r.why);
+  ok(!Sx.log.some(l => /黑方角色死亡/.test(l.msg || '')),
+    '被另一黑方角色用炸药自爆炸死的黑方角色也不计「黑方角色死亡 +1」');
 }
 E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 {
@@ -462,6 +476,19 @@ E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
     E.kill(v, '测试');
     ok(Sx.blood === b0 + want, `${tier}（${nm}）死亡 → 血债 +${want}`, `${b0}→${Sx.blood}`);
   });
+}
+E.newGame(); E.beginTurn();
+{
+  /* 第 2-4 轮用户确认的自然推论：警方关键角色被黑方伤害致死 → 伤害事件 +1 与死亡 +5 同时结算。 */
+  const Sx = E.S;
+  const k = Sx.chars.find(c => c.name === '杀手');
+  const mayor = Sx.chars.find(c => c.name === '市长');
+  mayor.dist = k.dist; mayor.revealed = true; mayor.hp = 1;
+  const b0 = Sx.blood;
+  E.startAct(k.id);
+  const r = E.perform('attack', { target: mayor.id, atk: { w: '手枪', n: '手枪', dmg: 2, lth: '高', type: '枪弹' } });
+  ok(r.ok && mayor.st.dead, '杀手一枪打死市长', r.why);
+  ok(Sx.blood === b0 + 6, '关键角色被黑方伤害致死：伤害事件 +1 ＋ 死亡 +5 ＝ 血债 +6', `${b0}→${Sx.blood}`);
 }
 
 /* ── 阵营不合适的搬运者关不住人 ── */
@@ -654,6 +681,15 @@ for (const side of ['police', 'mafia']) {
   });
 }
 ok(setBad.length === 0, `${SETS.police.length + SETS.mafia.length} 套开局 set 全部合法`, setBad.join('；'));
+ok(SETS.police.length === 5 && SETS.mafia.length === 5, '第 2-4 轮：双方各 5 套预设 set', `${SETS.police.length}/${SETS.mafia.length}`);
+{
+  const swSet = SETS.police.find(s => s.police.some(([n]) => n === '特警'));
+  ok(!!swSet, '警方新增的 set 带特警', swSet && swSet.name);
+  E.newGame({ police: swSet.police, mafia: SETS.mafia[0].mafia,
+    start: Object.assign({}, swSet.start, SETS.mafia[0].start), hideout: SETS.mafia[0].hideout });
+  const sw = E.S.chars.find(c => c.name === '特警');
+  ok(sw && sw.tag === '特' && sw.side === 'police', '开局只带一名特警 → tag 为「特」（显示「特警」）', sw && sw.tag);
+}
 const ps = SETS.police[0], ms = SETS.mafia[0];
 E.newGame({ police: ps.police, mafia: ms.mafia,
   start: Object.assign({}, ps.start, ms.start), hideout: ms.hideout });

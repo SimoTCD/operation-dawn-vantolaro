@@ -1829,15 +1829,19 @@ button.stjump:hover{border-color:var(--c-ui-textDim)}
 .pg-head h1{font-size:calc(19px * var(--ui));font-weight:700;margin:0 0 6px;letter-spacing:.03em}
 .pg-head p{font-size:calc(11.5px * var(--ui));color:var(--c-ui-textDim);
   line-height:1.7;margin:0 0 14px}
-.pg-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.pg-col .pg-hd{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;
+.pg-cols{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;row-gap:7px}
+/* 第 2-4 轮：横屏下「同一行的两个 set 高度相等」——
+   两列不是各自一块，而是共用同一套行轨道（subgrid）。左列第 i 张和右列第 i 张
+   占同一行，行高取两者较高者，两张卡一起拉齐；行数由 renderPregame 写进 inline。 */
+.pg-col{display:grid;grid-template-rows:subgrid;align-content:start}
+.pg-col .pg-hd{display:flex;align-items:baseline;gap:8px;margin-bottom:0;
   font-size:calc(13px * var(--ui));font-weight:600}
 .pg-col .pg-hd i{width:7px;height:7px;border-radius:50%;background:currentColor}
 .pg-col.police .pg-hd{color:var(--c-police-line)}
 .pg-col.mafia .pg-hd{color:var(--c-mafia-line)}
 .pg-col .pg-hd small{font-size:calc(10px * var(--ui));color:var(--c-ui-textFaint);font-weight:400}
 .pg-set{
-  display:block;width:100%;text-align:left;margin-bottom:7px;cursor:pointer;
+  display:block;width:100%;text-align:left;margin-bottom:0;cursor:pointer;
   background:var(--c-ui-panel2);border:1px solid var(--c-ui-lineSoft);
   border-radius:2px;padding:10px 12px 11px;color:var(--c-ui-text);transition:.13s;
 }
@@ -1854,7 +1858,13 @@ button.stjump:hover{border-color:var(--c-ui-textDim)}
 .pg-go{background:var(--c-ui-focus);color:var(--c-ui-focusInk);border:0;border-radius:2px;
   padding:9px 20px;font:inherit;font-size:calc(12px * var(--ui));font-weight:600;cursor:pointer}
 .pg-go:hover{filter:brightness(1.08)}
-@media (max-width:820px){.pg-cols{grid-template-columns:1fr}}
+/* 窄屏（竖屏）退回单栏：两列各成一摞，不再共享行高。 */
+@media (max-width:820px){
+  .pg-cols{grid-template-columns:1fr;row-gap:0}
+  .pg-col{display:block;grid-row:auto;margin-bottom:12px}
+  .pg-col .pg-hd{margin-bottom:8px}
+  .pg-set{margin-bottom:7px}
+}
 
 /* 浮层 */
 .mask{
@@ -2522,7 +2532,7 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
   <div class="pg-card">
     <div class="pg-head">
       <h1 data-t="pg.title">开局布置</h1>
-      <p data-t="pg.note">替双方各选一套开局 set。阵容公开，位置保密；选好之后对局才开始。</p>
+      <p data-t="pg.note">替双方各选一套开局方案。阵容公开，位置保密；选好之后按（空格／回车）或「开始对局」开始。</p>
     </div>
     <div class="pg-cols" id="pg-cols"></div>
     <div class="pg-foot">

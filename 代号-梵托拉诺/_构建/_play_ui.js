@@ -5081,7 +5081,7 @@ function buildLegend() {
 }
 
 /* ── 开局 set 选择 ──────────────────────────────────────────────
-   两套固定开局，各 4 套。选完才建局 —— 规则 §3.2 的「构筑公开」由这里的
+   两套固定开局，各 5 套（第 2-4 轮各加一套）。选完才建局 —— 规则 §3.2 的「构筑公开」由这里的
    「阵容」一栏承担；§3.3 的「位置保密」则靠引擎只把区写进自己的棋子。 */
 const PG = { police: SETS.police[0].id, mafia: SETS.mafia[0].id };
 const pgSet = side => SETS[side].find(s => s.id === PG[side]) || SETS[side][0];
@@ -5090,6 +5090,10 @@ const pgLineup = list => (list || []).map(([n, c]) => `${n}×${c}`).join(' · ')
 function renderPregame() {
   const cols = $('#pg-cols');
   if (!cols) return;
+  /* 第 2-4 轮：横屏下「同一行的两个 set 高度相等」。
+     两列是共用行轨道的 subgrid：它们必须跨同样的行数（表头 + 最多那一边的卡数），
+     否则行轨道对不上；行数写进 inline 的 grid-row，CSS 里的 subgrid 才能共用。 */
+  const rows = 1 + Math.max(...['police', 'mafia'].map(side => SETS[side].length));
   const col = (side, title) => {
     const cards = SETS[side].map(s => {
       const own = pgLineup(side === 'police' ? s.police : s.mafia);
@@ -5102,7 +5106,7 @@ function renderPregame() {
         <div class="meta">${lines.join('<br>')}</div>
       </button>`;
     }).join('');
-    return `<div class="pg-col ${side}"><div class="pg-hd"><i></i>${esc(title)}
+    return `<div class="pg-col ${side}" style="grid-row:1 / span ${rows}"><div class="pg-hd"><i></i>${esc(title)}
       <small>${side === 'police' ? L('pg.police') : L('pg.mafia')}</small></div>${cards}</div>`;
   };
   cols.innerHTML = col('police', '警方') + col('mafia', '黑方');
@@ -5522,10 +5526,24 @@ function keyAct(c, k) {
 
 /* 主入口。return true ＝ 这个键被吃掉了。 */
 function keyPress(e) {
+  /* 开局 set 选择（第 2-4 轮）：确定键（空格／大键盘 Enter／小键盘 Enter）＝开始对局。
+     它不受「显示键位」开关影响 —— 这不是一条动作快捷键，是这一屏的默认确认键。
+     弹窗（如玩法指南）压在上面时不抢，让弹窗那套走。 */
+  const pg = $('#pregame');
+  if (pg && !pg.hidden) {
+    if ($('#mask') && !$('#mask').hidden) return false;
+    const pgRaw = e.code === 'NumpadEnter' ? 'Enter' : e.key;
+    if (pgRaw === 'Enter' || pgRaw === ' ' || pgRaw === 'Spacebar') {
+      if (e.repeat) return true;
+      const go = $('#pg-go');
+      if (go) go.click();
+      return true;
+    }
+    return false;
+  }
   if (!PREFS.keys) return false;
   /* 弹窗开着时归 dlg 那套管（它有编号、Enter/Esc），别在这里抢 */
   if ($('#mask') && !$('#mask').hidden) return false;
-  if ($('#pregame') && !$('#pregame').hidden) return false;
 
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return false;

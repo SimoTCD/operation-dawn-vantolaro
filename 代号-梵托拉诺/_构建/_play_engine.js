@@ -914,6 +914,9 @@ function damage(target, amount, type, opts) {
   const lethal = LETH(opts.lethal || '低');
   const by = normSrc(opts.by);
   const item = opts.item || '';
+  /* 这一击是不是炸药的爆炸（由调用方声明；目前只有自爆那条路）。
+     第 2-4 轮起它跟着 kill() 走：死于炸药的黑方角色不计「黑方角色死亡 +1」。 */
+  const byExplosive = !!opts.explosive;
   const trace = [];
   // 「全部」在这里＝取目标此刻的生命值上限，和 healTo 用的是同一把尺子。
   const fullAmt = isFullAmt(amount);
@@ -989,11 +992,11 @@ function damage(target, amount, type, opts) {
      死因写「处于失防状态时受到伤害」而不是「补刀」——「补刀」是俗称，
      规则里没有这个动作（用户 2026-12-12 第 19 轮的话）。 */
   if (hit && helpless(target)) {
-    kill(target, `${lethal}致命·处于失防状态时受到伤害`, by.camp);
+    kill(target, `${lethal}致命·处于失防状态时受到伤害`, by.camp, { explosive: byExplosive });
     return { real, hit, killed: true };
   }
   if (target.hp === 0 && dmg > 0) {
-    if (lethal === '高') kill(target, '高致命', by.camp);
+    if (lethal === '高') kill(target, '高致命', by.camp, { explosive: byExplosive });
     else {
       downed(target);
       if (lethal === '中') dying(target);
@@ -1070,19 +1073,26 @@ function outOfPlay(c, why) {
   c.cuffedBy = null;
 }
 
-/* 死者的账（第 2-3 轮口径重写；旧口径见 git 历史）。
+/* 死者的账（第 2-3 轮口径重写；第 2-4 轮把「死于炸药」收成一个条件）。
    用户把两句话改清楚了：
-     · **黑方角色死亡**：因任意原因死亡（用炸药自爆除外），且该角色**没有正被囚禁在警察局中**
-       → 警方支持度 +1。不再问「谁杀的」——血债/击毙这类关于凶手的问题在这一条里不存在。
+     · **黑方角色死亡**：当一名黑方角色死亡时，只要他**没有正被囚禁在警察局中**、
+       且**不是死于炸药** → 警方支持度 +1。不再问「谁杀的」——
+       所以黑方杀自己人、流血死都 +1；**用炸药自爆而死、或被另一黑方角色用炸药
+       自爆炸死**都不 +1（第 2-4 轮：炸药死因不看是谁的炸药）。
      · **被囚禁的警方角色死亡**：一名警方角色死亡时，如果正被囚禁在黑方窝点中
        → 警方支持度额外 +1。不再用「撕票」这个不规范的说法。
    两件事都在 kill() 里统一结算（任何死因都会走这里）：
-     ① 黑方角色：`killOpinion`（+1），自爆者本人除外；囚在警察局者除外。
+     ① 黑方角色：`killOpinion`（+1），死于炸药（flags.explosive／flags.selfdestruct）除外；
+        囚在警察局者除外。
      ② 警方角色：`ransomExtra`（+1），仅当死于窝点囚禁中。
+   「死于炸药」＝被炸药的爆炸伤害直接打死（`damage()` 收到 opts.explosive 时把
+   flag 传给 kill），以及自爆者本人。被炸成濒死、之后因倒计时走完而死不算
+   「死于炸药」——那一步的死因是濒死。
    另外血债的「警方角色死亡」也从这里记账（见下），不再挂在伤害调用点上。 */
 function kill(c, why, bySide, flags) {
   if (c.st.dead) return;
   flags = flags || {};
+  const byExplosive = !!(flags.explosive || flags.selfdestruct);
   const wasJailed = !!c.st.jailed;                 // 关着的人：出局时会把这面旗清掉
   const jailRec = wasJailed ? (S.jail || []).find(j => j.id === c.id) : null;
   const jailedInPoliceStation = !!(wasJailed && (
@@ -1094,7 +1104,7 @@ function kill(c, why, bySide, flags) {
   c.st.dead = true;
   log('rule', `🪦 <u>${NM(c)} 死亡</u>（${why}）`);
   outOfPlay(c, '淘汰');
-  if (c.side === 'mafia' && !flags.selfdestruct && !jailedInPoliceStation) {
+  if (c.side === 'mafia' && !byExplosive && !jailedInPoliceStation) {
     opinion(C.killOpinion, `黑方角色死亡 ${NM(c)}`);
   }
   if (c.side === 'police' && jailedInHideout) {
@@ -2028,7 +2038,7 @@ function performRaw(name, p) {
       log('rule', `<b>${NM(c)}</b> 引爆了炸药：自己当场死亡，本区所有其他角色（无论敌我）均受到 ${C.explosive.damage} 点爆炸伤害`);
       const victims = S.chars.filter(x => x.dist === c.dist && x.id !== c.id && alive(x));
       victims.forEach(v => {
-        const res = damage(v, C.explosive.damage, '爆炸', { lethal: C.explosive.lethal, noCarrierSave: true, by: c, item: '炸药' });
+        const res = damage(v, C.explosive.damage, '爆炸', { lethal: C.explosive.lethal, noCarrierSave: true, by: c, item: '炸药', explosive: true });
         /* 爆炸也是「一次伤害事件」：黑方炸到关键角色照样 +1 血债（被挡也算）。
            以前只有 attack/snipe 两个 case 计，自爆漏了 —— 实测里市长吃 3 点爆炸却不动血债。 */
         if (c.side === 'mafia' && v.tier === '关键角色') blood(1, `对 ${NM(v)} 的伤害事件（爆炸）`);
