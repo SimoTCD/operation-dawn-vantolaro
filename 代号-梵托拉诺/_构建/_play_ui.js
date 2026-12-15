@@ -1556,11 +1556,26 @@ function renderTokens() {
    那是什么。面积和图标能回答「这是个东西」，配色能回答「这是哪种东西」。
 
    下面不写字：一个区最多一颗，写了反而像另一栋楼。 */
+/* 第 2-7 轮：搜查后的三个附赠按钮标题（如「搜查后安装监控」）不换行；
+   一行放不下时按 0.4px 一档缩小字号，刚好放下为止（保底 60%）。 */
+function fitShrinkTitles(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('.abtn.fit .t').forEach(el => {
+    el.style.fontSize = '';
+    let fs = parseFloat(getComputedStyle(el).fontSize) || 11.5;
+    const min = fs * 0.6;
+    let guard = 0;
+    while (el.scrollWidth > el.clientWidth + 0.5 && fs > min && guard++ < 60) {
+      fs -= 0.4;
+      el.style.fontSize = fs.toFixed(2) + 'px';
+    }
+  });
+}
+
 function renderMons() {
   const g = $('#mons');
   if (!g) return;
   const policeView = eyeSide() === 'police' || GOD;
-  const feeds = E.camFeeds('police');
   const icon = (ICONS['监控'] || '');
   let html = '';
   E.ORDER.forEach(k => {
@@ -1569,6 +1584,7 @@ function renderMons() {
     const cam = E.camAt(k);
     if (!cam) return;
     const sky = cam.kind === 'sky';
+    const feeds = E.monitorLive(k, 'police');
     /* 「画面断没断」只有警方看得懂 —— 对黑方来说，那等于「现在有没有人在盯我」，
        是他本来就不知道的事。所以只给警方／上帝视角画这个「虚线态」。 */
     const off = policeView && !feeds;
@@ -1584,10 +1600,10 @@ function renderMons() {
     const y = d.y - 58 * d.s - 3;
     const tip = sky
       ? (policeView
-          ? `天网摄像头（${esc(cam.where)}）：本区所有角色对警方可见，黑方无法潜藏，暗袭失效。天网摄像头无法被拆除。${feeds ? '画面可被访问：本区或警察局内当前存在未失能的警方角色。' : '画面无法被访问：本区和警察局内当前都不存在未失能的警方角色。'}`
-          : '天网摄像头（官方）：本区所有角色对警方可见，黑方无法潜藏，暗袭失效。天网摄像头无法被拆除。')
+          ? `天网摄像头（本地终端在${esc(cam.where)}）：${feeds ? '画面正被警方看着：本区所有角色对警方可见，敌方暗袭失效。' : '画面没有人在看。'}天网摄像头无法被拆除。`
+          : '天网摄像头（官方，无法拆除）：画面被警方看着时，本区所有角色对警方可见，敌方暗袭失效。')
       : (policeView
-          ? `普通摄像头：${feeds ? '监控画面正被警方看着' : '无人在看监控画面'}。黑方角色可以拆除普通摄像头，但拆除者会被明置。`
+          ? `普通摄像头（本地终端在此区）：${feeds ? '画面正被警方看着' : '画面没有人在看'}。黑方角色可以拆除普通摄像头，但拆除者会被明置。`
           : '此处有警方设下的普通摄像头。黑方角色可以拆除普通摄像头，但拆除者会被明置。');
     html += `<g class="mon${sky ? ' sp' : ''}${off ? ' off' : ''}" data-d="${esc(k)}" data-m="${sky ? 'sky' : 'mon'}"
       transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
@@ -2329,11 +2345,11 @@ function districtCard(k) {
   const camTxt = !cam ? '没有摄像头'
     : cam.kind === 'sky'
       ? (policeView
-          ? `天网摄像头（终端在${cam.where}）。${feeds ? '画面可被访问：本区或警察局内当前存在未失能的警方角色' : '画面无法被访问：本区和警察局内当前都不存在未失能的警方角色'}`
-          : '天网摄像头（官方）：本区所有角色对警方可见，黑方无法潜藏，暗袭失效。**天网摄像头无法被拆除。**')
+          ? `天网摄像头（本地终端在${cam.where}）。${feeds ? '画面可被访问：本区或警察局内当前存在未失能的警方角色' : '画面无法被访问：本区和警察局内当前都不存在未失能的警方角色'}`
+          : '天网摄像头（官方，无法拆除）：画面被警方看着时，本区所有角色对警方可见，敌方暗袭失效。')
       : (policeView
-          ? `普通摄像头（终端在警察局）。${feeds ? '画面可被访问：警察局内当前存在未失能的警方角色' : '画面无法被访问：警察局内当前不存在未失能的警方角色'}`
-          : '**普通摄像头**：黑方角色可以拆除普通摄像头，但拆除者会被**明置**。');
+          ? `普通摄像头（本地终端在${k}）。${feeds ? '画面可被访问：本区或警察局内当前存在未失能的警方角色' : '画面无法被访问：本区和警察局内当前都不存在未失能的警方角色'}`
+          : '**普通摄像头**：黑方角色可以拆除，但拆除者会被**明置**。');
 
   /* 天网是否存在只看建筑（公开），**是否生效**要看有没有画面 ——
      后者对黑方是未知的，所以黑方视角不给「未生效」这种话。 */
@@ -2471,9 +2487,7 @@ function monitorCard(k) {
   const sky = cam.kind === 'sky';
   const policeView = eyeSide() === 'police' || GOD;
   const feeds = E.monitorLive(k, 'police');   // 本区画面能否访问（v1.5.5 按位置判）
-  const term = sky
-    ? `${esc(cam.where)}（就在那栋楼里）`
-    : '警察局（所有普通摄像头的终端都在这里）';
+  const term = `${esc(k)}（本地终端；警察局的未失能警方可看全部摄像头的画面）`;
   return `
     <div class="dhd">
       <div class="btag ${sky ? 'sp' : ''}">${sky ? '天网摄像头' : '普通摄像头'}</div>
@@ -2486,15 +2500,12 @@ function monitorCard(k) {
     <div class="sec"><div class="sech">它看到了什么</div>
       <div class="kv"><span class="k">覆盖范围</span><span class="v">只覆盖 <b>${esc(k)}</b> 这一个区</span></div>
       <div class="kv"><span class="k">监控画面</span><span class="v">${policeView
-        ? (feeds ? (sky
-            ? '可访问：本区或警察局内当前存在未失能的警方角色'
-            : '可访问：警察局内当前存在未失能的警方角色')
+        ? (feeds ? '可访问：本区或警察局内当前存在未失能的警方角色'
           : '<b style="color:var(--c-ui-danger)">无法访问</b>：本区和警察局内当前都不存在未失能的警方角色')
         : '监控画面当前是否正被看着，只有警方知道'}</span></div>
       <div class="kv"><span class="k">效果</span><span class="v">${policeView && !feeds
         ? '监控画面无人看着：<b>没有任何效果</b>（监控正常工作，只是没人在看）'
-        : '监控画面正被看着：本区的黑方角色<b>无法潜藏</b>，且<b>对警方可见</b>（自动被监视）；市长在本区演讲时<b>额外 +1 支持度</b>'
-          + (sky ? '；<b>暗袭在本区内失效</b>' : '')}</span></div>
+        : '监控画面正被看着：本区<b>所有角色都对警方可见</b>，敌方角色在本区攻击时<b>暗袭失效</b>'}</span></div>
       <div class="kv"><span class="k">终端</span><span class="v">${term}</span></div>
     </div>
     <div class="sec"><div class="sech">拆</div>
@@ -2774,7 +2785,8 @@ function renderActing(c) {
         const off = (s.act.bonus && !E.isOverdraft()) || b.ok === false;
         const why = b.ok === false ? whyTip(b.id, b.why || L('act.off.why'), b.name)
           : L('act.bonus.used.why');
-        return `<button class="abtn${off ? ' dis' : ''}" data-bonus="${b.id}"${off
+        const fit = /^after/.test(b.id);
+        return `<button class="abtn${off ? ' dis' : ''}${fit ? ' fit' : ''}" data-bonus="${b.id}"${off
           ? ` aria-disabled="true" data-why="${esc(why)}"` : ''} title="${esc(b.ok === false ? (b.why || '') : (b.s || ''))}">
         <span class="t">${esc(b.name)}</span><span class="s">${
           hintTxt(b.ok === false ? (b.why || '—') : b.s)}</span></button>`;
@@ -2788,6 +2800,7 @@ function renderActing(c) {
     <div style="font-size:10px;color:var(--c-ui-textFaint);margin-top:8px;line-height:1.7">
       ${L('side.foot')}
     </div>`;
+  fitShrinkTitles($('#detail'));
 
   /* 点了不可用的动作 → 弹一条短提示说「为什么现在做不了」（第 21 轮）。
      以前这些按钮带 `disabled`，浏览器连 click 都不派发，玩家只能盯着那行灰字猜。
@@ -3456,8 +3469,8 @@ function chooseWeapon(c, opts, name, after) {
        `atkReach()`，免得「界面让我点、点完说不合法」。 */
     const reach = E.atkReach(c, atk.rng || 0);
     if (atk.sniper) {
-      const pool = S().chars.filter(t => t.side !== c.side && c.watch === t.id && E.alive(t) && !t.st.jailed
-        && reach.includes(t.dist));
+      const pool = S().chars.filter(t => t.side !== c.side && E.watchSetOf(c).has(t.id) && E.alive(t) && !t.st.jailed
+        && reach.includes(t.dist) && E.seenBy(t, c.side));
       if (!pool.length) return abortAct(L('atk.snipe.none'));
       return askTarget(pool, actLabel('snipe') + ' · 选目标', (tid) =>
         after ? after(tid, atk) : run(() => E.perform('snipe', { target: tid })));
@@ -3770,19 +3783,20 @@ function chooseYell(c, ck) {
 
 /* 安装监控（v1.5）：不再选覆盖范围 —— 一颗摄像头只管**当前这一个区**。
    所以这一步没有可选项，只剩一个确认框（说清它值多少钱）。 */
-function chooseMonitor(c) {
+function chooseMonitor(c, exec) {
   /* 血债 7 的「全城戒严」会给一张免费券：这一颗不扣支持度、不占名额。
-     以前这张券没有任何界面提示，玩家只会在装了之后发现支持度没掉 —— 或者根本不知道有它。 */
+     exec 第 2-7 轮起可换：普通安装走动作预算，搜查后安装走附赠预算。 */
   const free = !!S().freeMonitor;
+  const go = exec || (() => run(() => E.perform('setmonitor', {})));
   dlg(actLabel('setmonitor'), `
     在 <b>${esc(c.dist)}</b> 装一个<b>普通摄像头</b>。<br><br>
-    · 本区的一切情况从此都对警方可见（只要至少一处特殊建筑内存在未失能的警方角色）<br>
-    · 终端在<b>警察局</b>——它只是位置，不是一件可以被摸掉的设备<br>
+    · 本区画面可被本区或警察局的未失能警方访问；警察局还能看全地图所有摄像头<br>
+    · 画面被警方看着时：本区所有角色对警方可见，敌方在本区攻击时暗袭失效<br>
     · ${free ? L('mon.free') : L('mon.pay', { n: E.C.controlSlots })}<br>
-    · 黑方**可以拆除**它；拆一次只拆这一个区
-    <div class="note">装完就归警方所有，直到被拆除。每个地区最多一个摄像头，所以三处特殊建筑（有天网）无法也无需再装摄像头。</div>`,
+    · 黑方**可以拆除**它；拆除者会被明置
+    <div class="note">摄像头不影响演讲／恐吓的支持度，也不阻止潜藏。安装者不会因此明置。每个地区最多一个摄像头，所以三处特殊建筑（有天网）无法也无需再装摄像头。</div>`,
     [{ label: '取消', cls: 'ghost', fn: closeDlg },
-    { label: '安装', cls: 'primary', fn: () => { closeDlg(); run(() => E.perform('setmonitor', {})); } }]);
+    { label: '安装', cls: 'primary', fn: () => { closeDlg(); go(); } }]);
 }
 
 /* 打听／查地址（第 17 轮）：改成和「民众举报／特警空降」同一套**地图直选**。
@@ -3860,7 +3874,7 @@ function chooseRescue(c, ck) {
 function chooseSabotage(c, ck) {
   dlg(actLabel('sabotage'), `
     拆毁 <b>${esc(c.dist)}</b> 的普通摄像头。<br><br>
-    · 该摄像头消失，本区不再始终对警方可见（警方未来依然能在此安装摄像头）<br>
+    · 该摄像头消失，本区不再有这颗摄像头（警方未来依然能在此安装摄像头）<br>
     · <b>拆除者会被明置</b> —— 全城都会看见是摄像头谁拆的<br>
     · 天网无法被拆除<br><br>
     能看到你的人：${(S().chars.filter(x => x.dist === c.dist && x.side !== c.side && E.alive(x) && !E.disabled(x)) || []).map(x => esc(nmTxt(x))).join('、') || '<i>当前本区没有敌方角色</i>'}
@@ -3888,6 +3902,25 @@ function clickBonus(id) {
   if (id === 'destroyitem') return bonusDestroy(c);
   if (id === 'firstaid-bonusaction') return chooseTarget(c, S().chars.filter(x => x.dist === c.dist && x.st.down), 'firstaid', (tid) => run(() => E.bonus('firstaid-bonusaction', { target: tid })));
   if (id === 'userope') return chooseTarget(c, S().chars.filter(x => x.dist === c.dist && x.side !== c.side && E.alive(x) && E.disabled(x) && !x.st.restraint), '使用绳索', (tid) => run(() => E.bonus('userope', { target: tid })));
+  /* 第 2-7 轮：搜查后的附赠三选一。走和正常动作相同的入口（攻击选武器、制伏选目标与束具、安装走确认）。 */
+  if (id === 'afterattack') {
+    const ck = E.check(c, 'attack');
+    if (!ck.ok) return toast(ck.why);
+    return chooseWeapon(c, ck.opts.slice(), 'attack', (tid, atk) => run(() => E.bonus('afterattack', { target: tid, atk })));
+  }
+  if (id === 'aftersubdue') {
+    const ck = E.check(c, 'subdue');
+    if (!ck.ok) return toast(ck.why);
+    const tools = ck.tools || [];
+    const pool = (ck.pool || []).filter(t => visOf(t) !== 'ghost');
+    if (!pool.length) return abortAct(L('after.none'));
+    return askTarget(pool, actLabel('subdue') + ' · ' + L('after.target.pick'), (tid) => {
+      if (tools.length === 1) return run(() => E.bonus('aftersubdue', { target: tid, tool: tools[0] }));
+      pick(L('after.tool.title'), tools.map(t => ({ t, s: L('after.tool.desc'), val: t })),
+        (it) => run(() => E.bonus('aftersubdue', { target: tid, tool: it.val })));
+    });
+  }
+  if (id === 'aftersetmonitor') return chooseMonitor(c, () => run(() => E.bonus('aftersetmonitor', {})));
   if (id === 'chase') {
     /* ★ 第 2-2 轮（用户实测）：搜出两个人，教父把能力用掉、挪走了，
        横幅却还写着「2 个合法目标」。真因是这份名单用的是**搜的那一刻**的快照。

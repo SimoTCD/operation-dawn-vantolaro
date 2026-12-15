@@ -423,7 +423,7 @@ def main():
         'movePerActivation': 1,                # §5
         'itemsHeldMax': 3,                     # §6.9.2
         'armorSlots': ['护甲', '头盔'],          # §6.9.3
-        'speech': {'base': 2, 'mayorWithCamera': 3, 'needDay': True, 'costCapacity': 1},   # 任何警察 +2；市长被摄像看见 +3
+        'speech': {'base': 2, 'mayorBonus': 1, 'needDay': True, 'costCapacity': 1},   # 任何警察 +2；市长无条件再 +1（第 2-7 轮）
         'intimidate': {'light': {'opinion': -2, 'capacity': 1},
                        'heavy': {'opinion': -3, 'capacity': 2},
                        'oncePerDistrict': True},
@@ -464,7 +464,7 @@ def main():
         'buildingNames': {b['id']: b['建筑'] for b in buildings},
         # v1.1：支持度（取代游码/民意）。正=偏警方，负=偏黑帮
         'support': {'start': 0, 'zeroWinsPolice': True,
-                    'speech': {'base': 2, 'mayorWithCamera': 3},
+                    'speech': {'base': 2, 'mayorBonus': 1},
                     'intimidate': {'light': -2, 'heavy': -3}},
         # v1.1：演讲 +3 需摄像覆盖且监控中心有人守
         'camera': {'coverageDistricts': 3, 'centerMustBeInsideCoverage': True,

@@ -340,8 +340,15 @@ function newGame(opts) {
 const A = () => S.chars;
 const byId = id => S.chars.find(c => c.id === id);
 const alive = c => !c.st.dead;
-const disabled = c => c.st.dead || c.st.down || c.st.stun || c.st.restraint || !!c.st.carriedBy;
-const canBePicked = c => alive(c) && !disabled(c) && !c.st.jailed;
+/* 第 2-7 轮：被携带不再给失能（所以不列进 disabled）；它只拦「被敌方携带者不能激活」。 */
+const disabled = c => c.st.dead || c.st.down || c.st.stun || c.st.restraint;
+const carrierIsEnemy = c => {
+  if (!c || !c.st.carriedBy) return false;
+  const car = S.chars.find(x => x.id === c.st.carriedBy);
+  return !!car && car.side !== c.side;
+};
+const canBePicked = c => alive(c) && !disabled(c) && !c.st.jailed
+  && !missing(c, c.side) && !carrierIsEnemy(c);
 /* 「失防」（第 2-3 轮，数据表「状态」页新状态）：受到任何实际伤害立即死亡。
    来源只有两个（数据表「失防」的结束条件：「源状态结束时同步结束」）：
    昏迷（含昏迷＋濒死）与被囚禁。0 生命值本身只给昏迷，不给失防。 */
@@ -354,6 +361,7 @@ const helpless = c => !!(c && (c.st.down || c.st.jailed));
    昏迷（含昏迷＋濒死）不能。 */
 const canRest = c => {
   if (!c || !alive(c) || c.st.down) return false;
+  if (missing(c, c.side)) return false;      // 第 2-7 轮：失踪也不能休养
   return true;
 };
 
@@ -414,55 +422,42 @@ function redo() {
    代价是明确的：摄像从此是一件纯资源，黑方唯一的应对就是拆。 */
 function camAt(dist) {
   if (!dist || !DIST[dist]) return null;
-  if (SKYNET[dist]) return { kind: 'sky', dist, where: SKYNET[dist], live: skyLive(dist) };
+  if (SKYNET[dist]) return { kind: 'sky', dist, where: SKYNET[dist], live: monitorLive(dist, 'police') };
   const m = S.monitors.find(x => x.alive && x.dist === dist);
-  return m ? { kind: 'mon', dist, id: m.id, live: camLive(dist) } : null;
+  return m ? { kind: 'mon', dist, id: m.id, live: monitorLive(dist, 'police') } : null;
 }
 const hasCam = dist => !!camAt(dist);
 function guardAt(dist, side) {
   return S.chars.some(c => c.dist === dist && c.side === side && alive(c) && !disabled(c));
 }
-/* 警察局在哪个区：从地图建筑算，不写死「车站」。
-   警察局是全城监控的总终端 —— 有人在这儿值班，就能调所有摄像头的画面。 */
+/* 警察局在哪个区：从地图建筑算，不写死「车站」。 */
 function stationDist() {
   return ORDER.find(k => (DIST[k].bldg || []).includes('警察局')
     && !isDown(k, '警察局')) || null;
 }
 
-/* v1.5.5 实测问题 8：监控访问权重构。
-   规则（任何未失能的警方角色都有访问权）：
-     · 天网画面：在**该天网所在区**有警方，或在**警察局所在区**有警方 → 可访问
-     · 普通摄像头画面：仅在**警察局所在区**有警方 → 可访问
-     · 市政厅／监狱所在区只算「该区天网」的本地访问权，不给全局
-   「访问」＝ 该画面覆盖区的**所有角色**被**警方阵营**自动监视；
-   不落到某个具体的警员头上，所以狙击步枪依然只能打本人亲自监视的目标。 */
-function camFeeds(side) {
-  if (side !== 'police') return false;
-  // 兼容旧签名：只要有任意一处可访问的画面就算「有画面」
-  return Object.keys(SKYNET).some(k => skyLive(k)) || S.monitors.some(m => m.alive && camLive(m.dist));
-}
-/* 天网画面能否访问：本地有警方，或警察局有警方 */
-function skyLive(dist) {
-  if (!SKYNET[dist]) return false;
-  return guardAt(dist, 'police') || guardAt(stationDist() || '', 'police');
-}
-/* 普通摄像头画面能否访问：只有警察局有人值班 */
-function camLive(dist) {
-  const st = stationDist();
-  return !!st && guardAt(st, 'police');
-}
-function monitorCovers(dist) { return hasCam(dist); }
+/* 第 2-7 轮监控口径（覆盖第 2-6 轮的加强方案）：
+     · 每个摄像头（天网／普通）的终端就在它所在地区：
+       位于该区的**未失能**警方可以看本区画面；
+     · 位于警察局的未失能警方可以看全地图所有画面；
+     · 画面被某一方看着时，该区所有角色对那一方可见，敌方攻击的暗袭失效；
+     · 摄像头不再给「自动监视」、不影响演讲／恐吓、也不阻止潜藏。
+   天网与普通摄像头只剩两点区别：开局已在三座官方建筑、黑方拆不掉。 */
 function monitorLive(dist, side) {
   if (side !== 'police') return false;
-  const cam = camAt(dist);
-  if (!cam) return false;
-  return cam.kind === 'sky' ? skyLive(dist) : camLive(dist);
+  if (!SKYNET[dist] && !S.monitors.some(m => m.alive && m.dist === dist)) return false;
+  const st = stationDist();
+  return guardAt(dist, 'police') || (!!st && guardAt(st, 'police'));
 }
-/* 天网：该区角色自动被警方监视（不只是黑方 —— 为将来能接入监控的黑方角色留口） */
-function skynetFor(side, dist) {
-  if (side !== 'police' || !SKYNET[dist]) return false;
-  return skyLive(dist);
+function camFeeds(side) {
+  if (side !== 'police') return false;
+  return ORDER.some(k => monitorLive(k, side));
 }
+function skyLive(dist) { return !!SKYNET[dist] && monitorLive(dist, 'police'); }
+function camLive(dist) { return !!camAt(dist) && monitorLive(dist, 'police'); }
+function monitorCovers(dist) { return hasCam(dist); }
+/* ⛔ 停用（第 2-7 轮）：摄像头不再给「无来源的自动监视」，它只改变可见性（见 seenBy）。 */
+function skynetFor() { return false; }
 
 /* 「受保护」——本作唯一的减伤。
    两个来源，**同一个状态**：
@@ -497,14 +492,8 @@ function isProtected(c) {
    v1.6.8 只做「被看不见的敌人扛走」这一种 —— 站在原地的昏迷者仍然看得见。 */
 function missing(c, side) {
   if (!c || c.side !== side || c.st.dead || c.st.jailed) return false;
-  /* 这里原来有一句 `if (c.revealed) return false;` —— 意思是「明置的人走到哪都藏不住」。
-     但被携带不是「走」，是「被一个看不见的人扛着走」：
-     玩家看得见这个人（明置），却看不见他**在哪** —— 上一秒还在车上，下一秒没了。
-     2026-12-11 用户实测：暗置的巡警把明置的马仔扛到新城、不放下，
-     黑方视角里那个马仔既不在原地、也没报失踪，等于凭空消失了。
-     判据现在只剩一条：**携带者对本方可见吗**。不可见＝失踪。 */
   if (!c.st.carriedBy) return false;
-  const car = byId(c.st.carriedBy);
+  const car = S.chars.find(x => x.id === c.st.carriedBy);
   return !!car && car.side !== side && !seenBy(car, side);
 }
 
@@ -543,28 +532,35 @@ function sealedFromWatch(t) {
   return t.dist === A.auraDistrict && !isDown(A.auraDistrict, A.auraBuilding);
 }
 
-/* 是否「被某一方看见」——即能否被该方选为目标（§5.6） */
+/* 第 2-7 轮「连同监视」：监视关系沿携带关系自动延伸。
+   监视者 w 直接监视着 X → 若 X 正携带某人，则该被携带者也被 w 连同监视；
+   若 X 正被某人携带，则该携带者也被 w 连同监视。派生算，不落字段：
+   携带关系或监视关系一断，连同监视自动消失。 */
+function watchSetOf(w) {
+  const out = new Set();
+  if (!w || !w.watch) return out;
+  out.add(w.watch);
+  const t = S.chars.find(x => x.id === w.watch);
+  if (t) {
+    if (t.st.carriedBy) out.add(t.st.carriedBy);
+    S.chars.forEach(x => { if (x.st.carriedBy === t.id) out.add(x.id); });
+  }
+  return out;
+}
+/* 是否「对某一方可见」——即能否被该方选为目标（§5.6）。
+   第 2-7 轮口径：自己人通常可见，但**失踪**（对己方不可见）除外；
+   明置；被该方（直接或连同）监视；在正被该方看着画面的摄像头所在区。 */
 function seenBy(target, side) {
-  if (target.side === side) return true;                 // 自己人永远可见
-  if (target.revealed) return true;                      // 明置
-  if (target.st.carriedBy) {                             // 被携带者继承携带者的明暗
-    const car = byId(target.st.carriedBy);
-    if (car && seenBy(car, side)) return true;
-  }
-  // 被该方监视。监视者必须**未失能**——昏迷/震慑/被制伏/被携带都会立刻断监视（§5.6）
-  if (S.chars.some(c => c.side === side && c.watch === target.id && !disabled(c))) {
-    // 监视者本身不需要看见；监视为「锁定」
-    return true;
-  }
-  // 摄像：要有人看才算「看得见」
-  if (side === 'police' && monitorLive(target.dist, 'police') && target.side !== 'police') return true;
-  // 天网
-  if (skynetFor(side, target.dist) && target.side !== side) return true;
+  if (!target) return false;
+  if (target.side === side) return !missing(target, side);
+  if (target.revealed) return true;
+  if (S.chars.some(w => w.side === side && !disabled(w) && watchSetOf(w).has(target.id))) return true;
+  if (monitorLive(target.dist, side)) return true;
   return false;
 }
-/* 谁在监视我（用于反侦查）。失能者的监视已经断了，不算数。 */
+/* 谁在监视我（直接或连同；用于反侦查）。失能者的监视已经断了，不算数。 */
 function watchedBy(target) {
-  return S.chars.filter(c => c.watch === target.id && !disabled(c));
+  return S.chars.filter(w => !disabled(w) && watchSetOf(w).has(target.id));
 }
 
 /* 失能 = 监视立刻终止（v1.5.5 · 实测问题 1）。
@@ -693,9 +689,18 @@ function freeCap(dist, who, n) {
     Math.max(0, S.caps[dist][who === 'police' ? 'p' : 'm'] - n);
 }
 
-/* 明置 / 暗置 */
+/* 明置 / 暗置。第 2-7 轮：携带者的明暗变更会同步给被携带者（见 syncCarried）。
+   脱离携带时不还原（保持脱离那一刻的明暗）。 */
+function syncCarried(c) {
+  if (!c || !S) return;
+  S.chars.forEach(x => {
+    if (x.st.carriedBy !== c.id) return;
+    if (c.revealed && !x.revealed) reveal(x);
+    else if (!c.revealed && x.revealed) hide(x);
+  });
+}
 function reveal(c, why) {
-  if (c.revealed) return;
+  if (!c || c.revealed) return;
   c.revealed = true; c.dark = false;
   if (why) log('sys', `${NM(c)} 明置（${why}）`);
   /* 教父能力（第 18 轮 · R166）：**被明置的那一刻**挂一面旗子，界面据此问一句
@@ -706,6 +711,7 @@ function reveal(c, why) {
     if (!c.st.gfAsk) log('rule', `教父被明置 —— <b>可以</b>发动一次能力（每局限 1 次）`);
     c.st.gfAsk = true;
   }
+  syncCarried(c);
 }
 
 /* ── 教父能力（第 18 轮）──────────────────────────────────────
@@ -759,14 +765,17 @@ function gfStep(id, to) {
   if (!DIST[c.dist].adj.includes(to)) return bad('只能移动到相邻地区');
   snapshot();
   const from = c.dist;
+  const carried = S.chars.filter(x => x.st.carriedBy === c.id);
   c.dist = to;
+  carried.forEach(x => x.dist = to);       // 第 2-7 轮：携带者怎么移动，被携带者都随同
   c.st.gfStep = false;
   log('sys', `教父（能力）移动 ${from} → ${to}`);
-  breakWatchOnEnter(c);
+  [c].concat(carried).forEach(x => breakWatchOnEnter(x));
   return { ok: true };
 }
 function hide(c) {
   c.revealed = false; c.dark = true;
+  syncCarried(c);
 }
 
 /* 支持度 */
@@ -1290,6 +1299,15 @@ function startAct(id) {
   const c = byId(id);
   if (!c || !canBePicked(c) || c.side !== curSide()) return false;
   snapshot();
+  /* 第 2-7 轮：激活一个被友方携带的角色时，自动脱离携带。 */
+  if (c.st.carriedBy) {
+    const car = byId(c.st.carriedBy);
+    if (car && car.side === c.side) {
+      c.st.carriedBy = null;
+      c.dist = car.dist;
+      log('sys', `<b>${NM(c)}</b> 脱离 ${NM(car)} 的携带（激活）`);
+    }
+  }
   S.sel = id;
   S.act = { id, action: false, bonus: false, moves: C.movePerActivation, moved: 0 };
   log('sys', `<b>${NM(c)}</b> 激活${c.dist ? '（' + c.dist + '）' : ''}`);
@@ -1352,6 +1370,7 @@ function bonus(id, p) {
    万一将来某件东西掉地会触发什么，这条出口也仍然是对的。 */
 function free(id, p) {
   const r = freeRaw(id, p);
+  if (r && r.ok && S.act) S.act.searchBonus = false;   // 第 2-7 轮：自由行为也算「下一步行为」
   settleAct();
   return r;
 }
@@ -1363,6 +1382,7 @@ function move(cid, to) {
   if (!DIST[c.dist].adj.includes(to)) return false;
   if (c.st.carriedBy) return false;
   snapshot();
+  S.act.searchBonus = false;              // 第 2-7 轮：下一步不是那三选一 → 窗口关闭
   const from = c.dist;
   c.dist = to;
   S.act.moves -= 1; S.act.moved += 1;
@@ -1434,7 +1454,9 @@ function check(c, actName, ctx) {
       const hasOptic = weapons().some(w => isLongGun(w) || w === '狙击步枪')
         || hasItem('望远镜') || hasRole(self, 'shadow');
       if (hasOptic) DIST[self.dist].adj.forEach(k => rng.push(k));
-      const pool = S.chars.filter(t => t.id !== self.id && t.side !== self.side &&
+      /* 第 2-7 轮：目标从「一个已明置的敌人」改为「同区一名角色」（可见性由基础规则统一管）。
+         友方也可以监视（用来防失踪等），不再限定阵营。 */
+      const pool = S.chars.filter(t => t.id !== self.id &&
         /* 已被淘汰的人不是目标（§6.10）：尸体和监狱里的囚犯都不再「被跟踪」。 */
         alive(t) && !t.st.jailed &&
         /* 市政厅里的市长不给锁（§12.2 · 高级保密）。 */
@@ -1447,8 +1469,8 @@ function check(c, actName, ctx) {
       /* 第 7 轮：潜藏的前提从「恒为真」改成「当前是明置的」——
          暗置的人再潜藏一次没有任何效果，却会白白花掉一个动作，
          而且让人误以为「按一下更安全」。写清楚比允许更省事。 */
+      /* 第 2-7 轮：摄像头不再阻止潜藏；只剩「必须明置才能潜藏」。 */
       if (!self.revealed) return { ok: false, why: '该角色目前为暗置' };
-      if (self.side === 'mafia' && monitorCovers(self.dist)) return { ok: false, why: '本区有监控覆盖' };
       return { ok: true };
     }
     case 'dash': {
@@ -1462,13 +1484,13 @@ function check(c, actName, ctx) {
       return { ok: true, need: 'rescue', ally, cells };
     }
     case 'carry': {
-      /* 三类目标（v1.5.8）：
+      /* 三类目标（v1.5.8）＋ 第 2-7 轮：目标须对你可见；被携带时不能携带别人。
          ① 己方任何人 —— 伤员后送，本来就是这条动作最常见的用法；
          ② 敌方**失能**的人 —— 打晕／铐上才扛得动；
-         ③ 自己的囚犯 —— 提押。只有看守方扛得动，盟友救人仍须走「救援」的劫囚判定，
-            否则一个携带动作就能白拿劫狱，救援这条动作就白写了。 */
+         ③ 自己的囚犯 —— 提押。 */
+      if (self.st.carriedBy) return { ok: false, why: '被携带时不能进行携带' };
       const pool = S.chars.filter(t => t.dist === self.dist && t.id !== self.id &&
-        alive(t) && !t.st.carriedBy && (
+        alive(t) && !t.st.carriedBy && seenBy(t, self.side) && (
           (!t.st.jailed && t.side === self.side) ||
           (!t.st.jailed && t.side !== self.side && disabled(t)) ||
           (t.st.jailed && isCaptiveOf(self, t))
@@ -1526,9 +1548,11 @@ function check(c, actName, ctx) {
     case 'subdue': {
       const tools = bindsOf(self);
       if (!tools.length) return { ok: false, why: '需要一件束具' };
-      /* 已被淘汰的人不是「已失能」的一员（§6.10）：尸体的手已经不用铐了。 */
+      /* 已被淘汰的人不是「已失能」的一员（§6.10）：尸体的手已经不用铐了。
+         第 2-7 轮：目标须对你可见；「同阵营携带保护」保留（被己方盟友携带的人不能被敌方制伏）。 */
       const pool = S.chars.filter(t => t.dist === self.dist && t.side !== self.side &&
-        alive(t) && disabled(t) && !t.st.restraint);
+        alive(t) && disabled(t) && !t.st.restraint && seenBy(t, self.side) &&
+        !(t.st.carriedBy && ((byId(t.st.carriedBy) || {}).side === t.side)));
       if (!pool.length) return { ok: false, why: '本区没有已失能的敌人' };
       return { ok: true, need: 'restraint', tools, pool };
     }
@@ -1557,7 +1581,7 @@ function check(c, actName, ctx) {
          界面用的是同一套过滤，两处不一致就会出现「点得到、点了说不合法」。 */
       const reach = atkReach(self, atkRange((ITEMS['狙击步枪'] || []).find(u => u['用法'] === '狙击')));
       return { ok: true, need: 'target', pool: S.chars.filter(t => t.side !== self.side
-        && self.watch === t.id && reach.includes(t.dist)) };
+        && alive(t) && watchSetOf(self).has(t.id) && seenBy(t, self.side) && reach.includes(t.dist)) };
     }
     case 'selfdestruct': {
       if (self.side !== 'mafia') return { ok: false, why: '只有黑方角色才能接通炸药的引信' };
@@ -1589,8 +1613,8 @@ function check(c, actName, ctx) {
     }
     case 'report': {
       if (self.name !== '记者') return { ok: false, why: '只有记者才能进行报道' };
-      const pool = S.chars.filter(t => t.side !== self.side &&
-        S.chars.some(x => x.side === self.side && x.watch === t.id && alive(x)));
+      const pool = S.chars.filter(t => t.side !== self.side && alive(t) && seenBy(t, self.side) &&
+        S.chars.some(x => x.side === self.side && !disabled(x) && watchSetOf(x).has(t.id)));
       return { ok: true, need: 'target', pool };
     }
   }
@@ -1730,7 +1754,8 @@ function restrain(t, by, tool) {
 const QUIET_AMBUSH = '<b>暗袭</b>';
 function silentWhy(c, t, atk) {
   if (c.revealed) return '';
-  if (SPECIAL.some(k => t.dist === k) && c.dist === t.dist) return '';  // 特殊建筑里暗袭无效
+  /* 第 2-7 轮：监控摄像头（天网／普通一样）正被敌方阵营看着时，该区的敌方暗袭失效。 */
+  if (['police', 'mafia'].some(s => s !== c.side && monitorLive(c.dist, s))) return '';
   if (atk.w === '毒针') return QUIET_AMBUSH;
   if (hasRole(c, 'hitman') && curTurn().phase === '夜' && atk.w === '手枪') return QUIET_AMBUSH;
   if (hasRole(c, 'sniper') && curTurn().phase === '夜' && atk.w === '狙击步枪') return QUIET_AMBUSH;
@@ -1742,14 +1767,19 @@ const silentAttack = (c, t, atk) => !!silentWhy(c, t, atk);
 function performRaw(name, p) {
   name = actId(name);                /* 同上 */
   p = p || {};
+  const asBonus = !!p.__bonus;       // 第 2-7 轮：搜查附赠三选一走同一条结算，只换预算
   if (S.over) return bad('对局已结束');
   if (!S.act) return bad('先选择一名角色并激活之');
   const c = byId(S.act.id);
   if (!c) return bad('该角色已被淘汰');
-  if (S.act.action && !OVERDRAFT) return bad('本次激活期间已经执行过动作');
+  if (asBonus) {
+    if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
+    if (S.act.bonus && !OVERDRAFT) return bad('本次激活期间已经执行过附赠动作');
+  } else if (S.act.action && !OVERDRAFT) return bad('本次激活期间已经执行过动作');
   const ck = check(c, name, p);
   if (!ck.ok) return bad(ck.why);
   snapshot();
+  if (S.act) S.act.searchBonus = false;   // 任何行为都会关掉上一次搜查的附赠窗口（撤销可恢复）
 
   const t0 = (id) => byId(id);
   /* 这一条动作要不要给玩家弹一句短提示（第 18 轮）。形如
@@ -1873,25 +1903,31 @@ function performRaw(name, p) {
       const t = t0(p.target);
       if (!t) return bad('无合法目标');
       if (S.chars.some(x => x.st.carriedBy === c.id)) return bad('当前正携带着一名角色，无法再携带另一角色');
+      if (c.st.carriedBy) return bad('被携带时不能进行携带');
       /* 提押：把已经在牢里的人重新扛起来（v1.5.8）。
-         判据在 check('carry') 里 —— 只有**看守方**扛得动自己的囚犯：
-         盟友想救人得走「救援」的劫囚判定，不能靠一个携带动作白拿。 */
+         判据在 check('carry') 里 —— 只有**看守方**扛得动自己的囚犯。 */
       if (t.st.jailed) takeFromCell(t, c);
+      /* 第 2-7 轮：正携带别人的 B 被携带时，B 身上的人自动脱离（不能套娃）。 */
+      S.chars.filter(x => x.st.carriedBy === t.id).forEach(x => {
+        x.st.carriedBy = null;
+        x.dist = t.dist;
+        log('sys', `<b>${NM(x)}</b> 从 <b>${NM(t)}</b> 身上自动脱离（${NM(t)} 被携带）`);
+      });
       t.st.carriedBy = c.id;
-      breakWatch(t, '被携带');
+      t.dist = c.dist;
+      /* 明暗性跟随携带者；被携带不再给失能，所以不再 breakWatch(t)。 */
+      syncCarried(c);
       log('sys', `<b>${NM(c)}</b> 携带 <b>${NM(t)}</b>`);
       break;
     }
 
     /* ── 演讲 ───────────────────────────────────── */
     case 'speech': {
-      // 任何警察、任何地方都是 base；市长在被警方摄像看到的地方 +1
+      // 任何警察、任何地方都是 base；市长无条件额外 +1（第 2-7 轮：不再受摄像头影响）
       const mayor = hasRole(c, 'mayor');
-      const onCamera = monitorLive(c.dist, 'police');
-      let gain = C.speech.base;
-      if (mayor && onCamera) gain = C.speech.mayorWithCamera;
+      const gain = C.speech.base + (mayor ? (C.speech.mayorBonus || 0) : 0);
       useCap(c.dist, 'police', C.speech.costCapacity);
-      opinion(gain, `演讲 @${c.dist}${gain > C.speech.base ? '（市长被摄像看到，支持度额外 +1）' : ''}`);
+      opinion(gain, `演讲 @${c.dist}${mayor ? '（市长特性：支持度额外 +1）' : ''}`);
       reveal(c, '演讲');
       c.st.protected = true;
       /* 演讲那份的到期点是「天结束」。如果这人身上已经有一份更长的「戒备」，
@@ -1913,6 +1949,7 @@ function performRaw(name, p) {
         const quiet = hasRole(c, 'detective') || hasItem(c, QUIETPASS);
         if (quiet) log('sys', `<b>${NM(c)}</b> 搜查了 ${c.dist}：<i>未发现任何黑方角色</i>（未搜出敌人，不必明置自己）`);
         else { reveal(c, '搜查'); log('sys', `<b>${NM(c)}</b> 搜查了 ${c.dist}：<i>未发现任何黑方角色</i>，只有他自己被明置了`); }
+        S.act.searchBonus = true;      // 第 2-7 轮：搜空也开放三选一
         break;
       }
       reveal(c, '搜查');
@@ -1921,13 +1958,14 @@ function performRaw(name, p) {
          这次搜查搜不出他。已明置的人不烧证件（反正已经被看见了），
          黑方搜查黑方也不烧（同伙递过来的假证没理由拿来自证清白）。 */
       const caught = here.filter(x => !fakeIdBlocks(x, c));
+      S.act.searchBonus = true;        // 第 2-7 轮：无论搜出与否都开放三个附赠选项
       if (!caught.length) {
-        log('rule', `已搜查 ${c.dist}：<i>未搜出任何黑方角色</i>，本次搜查没有可追击的目标`);
+        log('rule', `已搜查 ${c.dist}：<i>未搜出任何黑方角色</i>`);
         break;
       }
       caught.forEach(x => reveal(x, '被搜出'));
       S.act.searchPool = caught.map(x => x.id);
-      log('rule', `搜出了 ${caught.map(x => NM(x)).join('、')}；可用<b>附赠动作</b>对其中一名被搜出的角色进行攻击或制伏`);
+      log('rule', `搜出了 ${caught.map(x => NM(x)).join('、')}；可以立即用<b>附赠动作</b>执行「攻击」「制伏」「安装监控」之一`);
       break;
     }
 
@@ -1939,7 +1977,7 @@ function performRaw(name, p) {
       if (free) S.freeMonitor = false;
       else opinion(C.control['摄像'], `安装摄像头 @${c.dist}`);
       S.monitors.push({ id: 'mon' + (S.monitors.length + 1), dist: c.dist, alive: true });
-      log('rule', `已在 ${c.dist} 安装了监控摄像头${free ? '　<i>，本次不扣减警方支持度</i>' : ''}（只要有未失能的警方角色位于警察局，该地区的监控画面就对警方可见）`);
+      log('rule', `已在 ${c.dist} 安装了监控摄像头${free ? '　<i>，本次不扣减警方支持度</i>' : ''}（本区或警察局有未失能警方时，该画面可被访问）`);
       break;
     }
 
@@ -2037,7 +2075,7 @@ function performRaw(name, p) {
     case 'snipe': {
       const t = t0(p.target);
       if (!t) return bad('无合法目标');
-      if (c.watch !== t.id) return bad('必须<b>亲自</b>监视着目标，才能对其进行狙击');
+      if (!watchSetOf(c).has(t.id)) return bad('必须<b>亲自</b>监视着目标，才能对其进行狙击');
       /* 第 11 轮 R135：除了「正被自己监视」，还得在**攻击范围**内。
          以前只校验 watch，于是「监视住了邻区的人 → 他再走两区 → 照样一枪」，
          等于狙击枪能跨两个区开枪。范围取自数据表那句 `**攻击范围 +1**`。 */
@@ -2183,7 +2221,8 @@ function performRaw(name, p) {
     default: return bad('未实装的动作：' + name);
   }
 
-  S.act.action = true;
+  if (asBonus) S.act.bonus = true;
+  else S.act.action = true;
   return { ok: true, toast: TOAST };
 }
 
@@ -2303,10 +2342,18 @@ function imprison(victim, k, place) {
    v1.6.17 再拆一次：**「丢在地上」从递交里分出去，成了自由行为**（见下面 freeRaw）。
    第四种组合就是它 —— 「给谁」和「扔在哪」本来是两件事，挤在一个入口里
    的结果是界面上必须画一条指向地面的箭头，而那条箭头永远是最乱的一根线。 */
-const canHandTo = (c, t) => t.dist === c.dist && (t.side === c.side || disabled(t) || !!t.st.jailed);
+const canHandTo = (c, t) => t.dist === c.dist && !t.st.carriedBy && (t.side === c.side || disabled(t) || !!t.st.jailed);
 /* 递交和拿取的门槛不一样：给东西得对方接得住（醒着的自己人），
    拿东西是掏（自己人，或已经动不了的人）。这两句不对称，是故意的。 */
-const canGiveTo = (c, t) => t.id !== c.id && t.dist === c.dist && t.side === c.side && !disabled(t) && !t.st.jailed;
+const canGiveTo = (c, t) => t.id !== c.id && t.dist === c.dist && t.side === c.side && !disabled(t) && !t.st.jailed && !t.st.carriedBy;
+
+/* 第 2-7 轮：旧的「搜查后追击」停用（保留定义与实现，开关关着 —— 「能禁用就不删」）。 */
+const SEARCH_CHASE_ENABLED = false;
+const visibleEnemyHere = (c) => S.chars.some(t => t.dist === c.dist && t.side !== c.side
+  && alive(t) && !t.st.jailed && seenBy(t, c.side));
+const visibleDownedEnemyHere = (c) => S.chars.some(t => t.dist === c.dist && t.side !== c.side
+  && alive(t) && disabled(t) && !t.st.restraint && seenBy(t, c.side)
+  && !(t.st.carriedBy && ((byId(t.st.carriedBy) || {}).side === t.side)));
 
 function bonusSources(c) {
   S.ground = S.ground || [];
@@ -2326,8 +2373,22 @@ function bonusSources(c) {
     out.push({ id: 'userope', name: '使用绳索', s: has ? '制伏同区失能敌人' : '没有绳索了',
       ok: has, why: '没有绳索了' });
   }
-  /* 人走光了就不再列这颗按钮 —— 留着它只会让人点进去看一句「没有目标」。 */
-  if (c.id === (S.act && S.act.id) && chaseTargets(c).length)
+  /* 第 2-7 轮：搜查后的「立即三选一」——窗口由引擎的 S.act.searchBonus 开关，
+     下一步行为之后自动收回。三项都走和正常动作相同的检查/结算（见 bonusRaw）。 */
+  if (c.id === (S.act && S.act.id) && S.act.searchBonus) {
+    const tools = bindsOf(c);
+    const mk = check(c, 'setmonitor');
+    out.push({ id: 'afterattack', name: '搜查后攻击', s: '用附赠动作攻击',
+      ok: visibleEnemyHere(c), why: '本区没有可见的敌人' });
+    out.push({ id: 'aftersubdue', name: '搜查后制伏', s: '用附赠动作制伏',
+      ok: !!tools.length && visibleDownedEnemyHere(c),
+      why: tools.length ? '本区没有可见的已失能敌人' : '需要一件束具' });
+    out.push({ id: 'aftersetmonitor', name: '搜查后安装监控', s: '用附赠动作安装监控',
+      ok: mk.ok, why: mk.why || '' });
+  }
+  /* 人走光了就不再列这颗按钮 —— 留着它只会让人点进去看一句「没有目标」。
+     （第 2-7 轮起停用：SEARCH_CHASE_ENABLED=false；定义与实现保留。） */
+  if (SEARCH_CHASE_ENABLED && c.id === (S.act && S.act.id) && chaseTargets(c).length)
     out.push({ id: 'chase', name: '搜查后追击', s: '攻击或制伏' });
   return out;
 }
@@ -2536,6 +2597,19 @@ function bonusRaw(id, p) {
       log('rule', `<b>${NM(c)}</b>（用附赠动作）使用绳索制伏了 ${NM(t)}`);
       break;
     }
+    /* ── 第 2-7 轮：搜查后附赠三选一（与正常动作同一套 check / 结算，只换预算）── */
+    case 'afterattack': {
+      if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
+      return performRaw((p.atk && p.atk.sniper) ? 'snipe' : 'attack', Object.assign({}, p, { __bonus: true }));
+    }
+    case 'aftersubdue': {
+      if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
+      return performRaw('subdue', Object.assign({}, p, { __bonus: true }));
+    }
+    case 'aftersetmonitor': {
+      if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
+      return performRaw('setmonitor', Object.assign({}, p, { __bonus: true }));
+    }
     case 'chase': {
       /* 第 2-2 轮：追击只对「搜出时在同一区、现在还在同一区」的人成立。
          他走了（教父把自己变回暗置再挪一步）就不再是这次搜查的战果。
@@ -2570,6 +2644,7 @@ function bonusRaw(id, p) {
     default: return bad('未知附赠动作');
   }
   S.act.bonus = true;
+  S.act.searchBonus = false;      // 第 2-7 轮：下一步做了别的 → 收回三选一
   return { ok: true };
 }
 
@@ -2712,7 +2787,7 @@ global.E = {
   /* 调试：透支行动（第 15 轮） */
   setOverdraft, isOverdraft,
   /* 读取 */
-  byId, alive, disabled, helpless, canBePicked, canRest, seenBy, watchedBy, monitorCovers, monitorLive, guardAt, skynetFor, isProtected, protectedByAura, missing, sealedFromWatch, mayorSealedInWatchScope, lookedUp, camAt, hasCam, camFeeds, assignTags,
+  byId, alive, disabled, helpless, canBePicked, canRest, seenBy, watchedBy, watchSetOf, carrierIsEnemy, monitorCovers, monitorLive, guardAt, skynetFor, isProtected, protectedByAura, missing, sealedFromWatch, mayorSealedInWatchScope, lookedUp, camAt, hasCam, camFeeds, assignTags,
   NM, wake, downed, dying, checkHideout, tickCountdowns, dump, load, GAME_VERSION, SAVE_FORMAT,
   BLDG_AT, isDown,
   capLeft, capFull, totalCap, totalUsed,

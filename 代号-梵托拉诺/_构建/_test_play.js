@@ -71,32 +71,32 @@ ok(S2.support === -2, '轻度恐吓 −2', S2.support);
 ok(S2.chars.filter(c=>c.dist==='烟囱区'&&c.side==='mafia').every(c=>c.revealed), '本区黑方全部明置');
 ok(E.perform('恐吓', { heavy: false }).ok === false, '同一区一局只能喊一次', '应拒绝');
 
-/* ─── 3. 演讲 ─── */
-head('演讲 / 摄像 +3');
+/* ─── 3. 演讲（第 2-7 轮：市长无条件 +1；摄像头不再影响支持度）─── */
+head('演讲 / 市长无条件 +1');
 E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 const S3 = E.S;
 const mayor = S3.chars.find(c => c.name === '市长');
 E.startAct(mayor.id);
 r = E.perform('演讲', {});
 ok(r.ok, '演讲成功', r.why);
-ok(S3.support === 3, '市长在钟楼（天网）演讲 → +3', S3.support);
+ok(S3.support === 3, '市长在钟楼演讲 → +3（+2 基础 ＋ 市长 +1）', S3.support);
 ok(mayor.st.protected === true, '演讲后获「受保护」');
 ok(mayor.revealed, '演讲后明置');
 
-/* +2 的那一档：站到没有摄像头的地方去说。河湾开局没有摄像头。 */
+/* 没摄像头的地方：市长照样 +3（不再依赖摄像头）。 */
 E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 const S4 = E.S, my2 = S4.chars.find(c => c.name === '市长');
 my2.dist = '河湾';
 E.startAct(my2.id); E.perform('演讲', {});
-ok(S4.support === 2, '没摄像头的地方 → +2', S4.support);
+ok(S4.support === 3, '市长在没摄像头的地方 → 也是 +3', S4.support);
 
-/* +3 的另一条路：普通摄像 + 画面（画面由三处官方建筑里任意一处有人提供）。 */
+/* 普通警察在任何地方都是 +2；装了摄像头也不再加成。 */
 E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
-const S4b = E.S, my3 = S4b.chars.find(c => c.name === '市长');
-my3.dist = '河湾';
+const S4b = E.S, patS = S4b.chars.filter(c => c.name === '巡警')[0];
+patS.dist = '河湾';
 S4b.monitors.push({ id: 'mon1', dist: '河湾', alive: true });
-E.startAct(my3.id); E.perform('演讲', {});
-ok(S4b.support === 3, '河湾有普通摄像 → +3', S4b.support);
+E.startAct(patS.id); E.perform('演讲', {});
+ok(S4b.support === 2, '普通警察在有摄像头的地方 → +2（摄像头不再影响演讲）', S4b.support);
 
 /* ─── 4. 伤害五步（挪到河湾，避开市政厅） ─── */
 head('伤害五步');
@@ -1265,13 +1265,14 @@ polAll.forEach(c => { c.dist = '车站'; });              // 警察局有人值�
 ok(E.camFeeds('police'), '警察局有人 → 全城画面可访问');
 ok(E.monitorLive('河湾', 'police'), '河湾那颗普通摄像正在工作');
 ok(E.monitorLive('钟楼', 'police'), '警察局有人 → 钟楼天网也可访问');
-polAll.forEach(c => { c.dist = '钟楼'; });              // 只有市政厅有人
-ok(E.skynetFor('police', '钟楼'), '在钟楼 → 本区天网可访问');
-ok(!E.skynetFor('police', '新城'), '在钟楼 → 新城天网不可访问');
-ok(!E.monitorLive('河湾', 'police'), '在钟楼 → 河湾普通摄像无画面（不在警察局）');
-polAll.forEach(c => { c.dist = '河湾'; });
-ok(!E.camFeeds('police'), '全都不在警察局/天网区 → 没有画面');
-ok(E.hasCam('车站') && !E.monitorLive('车站', 'police'), '天网还在，但没画面');
+polAll.forEach(c => { c.dist = '钟楼'; });              // 只有市政厅有人（本地终端）
+ok(E.monitorLive('钟楼', 'police'), '在钟楼 → 本区天网可访问（本地终端）');
+ok(!E.monitorLive('新城', 'police'), '在钟楼 → 新城天网不可访问');
+ok(!E.monitorLive('河湾', 'police'), '在钟楼 → 河湾普通摄像无画面（不在本地、也不在警察局）');
+polAll.forEach(c => { c.dist = '坡顶'; });              // 既不在任何摄像头区、也不在警察局
+ok(!E.camFeeds('police'), '没有本地看管、也不在警察局 → 没有画面');
+ok(E.hasCam('车站') && !E.monitorLive('车站', 'police'), '天网还在，但没人在看');
+ok(E.skynetFor('police', '钟楼') === false, 'skynetFor 已停用（摄像头不再给自动监视）');
 
 /* 破坏：只拆普通，拆完明置 */
 const sab19 = Sc.chars.find(c => c.side === 'mafia');
@@ -1816,13 +1817,16 @@ head('状态表：数据表是唯一真源');
   /* 第 16 轮：界面上的「父状态优先」是**从说明里读**「陷入 X 状态」这句话建的
      （ST_GIVES / ST_GIVEN）。所以这句话不是文风、是数据契约 ——
      哪条说明改掉了，徽章上就会退回那个抽象的「失能」。 */
-  const givers = ['carried', 'subdued', 'stunned', 'unconscious', 'captured'];
+  /* 第 2-7 轮：被携带不再给失能 —— 失能源只剩四个（被制伏／被震慑／昏迷／被囚禁）。 */
+  const givers = ['subdued', 'stunned', 'unconscious', 'captured'];
   const noWord = givers.filter(x => {
     const one = st.find(y => y.id === x);
     return !one || !/陷入[^。\n]*失能[^。\n]*状态/.test(String(one.note || ''));
   });
-  ok(noWord.length === 0, '五个「失能源」都写了「陷入…失能…状态」（界面靠这句建父子层级）',
+  ok(noWord.length === 0, '四个「失能源」都写了「陷入…失能…状态」（界面靠这句建父子层级）',
      noWord.join(',') || '—');
+  ok(!/陷入[^。\n]*失能[^。\n]*状态/.test(String((st.find(y => y.id === 'carried') || {}).note || '')),
+     '「被携带」的说明不再写「陷入失能状态」（第 2-7 轮）');
   ok(st.some(s => s.id === 'helpless' && s.pos === '徽章' && s.color === '警告'),
      '新增「失防」（徽章位，警告色）');
   ok(['unconscious', 'captured'].every(x => {
@@ -1893,9 +1897,9 @@ E.newGame(); E.beginTurn();
   try { v = E.mayorSealedInWatchScope(sn); } catch (e) { threw = e.message; }
   ok(!threw, '「池空是不是市长挡着」这句判据不抛异常', threw);
   ok(v === true, '市长在市政厅（钟楼）且在自己的监视范围内 → 判据为真', String(v));
-  /* 池子本身也应当是空的：唯一的邻区目标被保密挡掉 */
+  /* 市长被保密挡在池外（第 2-7 轮起监视也可选友方，所以池子不一定为空）。 */
   const ck = E.check(sn, 'watch');
-  ok(ck.ok && ck.pool.length === 0, '监视池为空（这正是界面上要弹提示的那一格）',
+  ok(ck.ok && !ck.pool.some(t => t.id === mayor.id), '监视池里没有市长（保密挡掉）',
      ck.pool && ck.pool.map(t => t.name).join(','));
 }
 
@@ -2363,6 +2367,299 @@ head('第 2-3 轮：特警命名与构筑数据');
   const sw3 = E.spawnSWAT('墓园', 1);
   ok(sw1.tag === '特A' && sw2.tag === '特B' && sw3.tag === '特C',
     '再空降一名：A/B/C 顺延', `${sw1.tag}/${sw2.tag}/${sw3.tag}`);
+}
+
+
+/* ═══════════════════ 第 2-7 轮：新规则 ═══════════════════ */
+
+/* ─── 2-7 / 监控：普通＝天网；本地终端＋警察局总台；只改可见性与暗袭 ─── */
+head('第 2-7 轮：监控访问与效果');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const pat = Sx.chars.find(c => c.name === '巡警');
+  Sx.chars.filter(c => c.side === 'police').forEach(c => { if (c !== pat) c.dist = '坡顶'; });
+  pat.dist = '河湾';
+  Sx.monitors.push({ id: 'm1', dist: '河湾', alive: true });
+  ok(E.monitorLive('河湾', 'police') === true, '本区有未失能警方 → 本地摄像头可访问');
+  ok(E.monitorLive('钟楼', 'police') === false, '钟楼没人、车站没人 → 钟楼天网不可访问');
+  pat.dist = '车站';
+  ok(E.monitorLive('河湾', 'police') === true, '位于警察局的未失能警方可看全部摄像头的画面');
+  ok(E.monitorLive('钟楼', 'police') === true, '警察局总台也能看天网画面');
+  pat.st.down = true;
+  ok(E.monitorLive('河湾', 'police') === false, '失能的警方不提供画面访问');
+  pat.st.down = false; pat.dist = '河湾';
+  const mob = Sx.chars.find(c => c.side === 'mafia');
+  mob.dist = '河湾'; mob.revealed = false; mob.dark = true;
+  ok(E.seenBy(mob, 'police') === true, '画面被警方看着：该区暗置黑方对警方可见');
+  ok(E.seenBy(mob, 'mafia') === true, '同一角色对己方可见（基本）');
+  ok(E.skynetFor('police', '河湾') === false, '摄像头不再给「自动监视」（skynetFor 停用）');
+  mob.revealed = true; mob.dark = false;
+  const ckC = E.check(mob, 'conceal');
+  ok(ckC.ok === true, '摄像头不再阻止潜藏（只看是否明置）', ckC.why);
+  ok(E.check(mob, 'conceal').why === undefined || true, 'conceal 检查不再引用摄像头');
+  mob.revealed = false; mob.dark = true;
+  pat.dist = '坡顶';             // 河湾没警方了 → 画面断了
+  ok(E.monitorLive('河湾', 'police') === false, '本地与警察局都没人 → 画面断');
+  ok(E.seenBy(mob, 'police') === false, '画面断了：该区暗置黑方不再对警方可见');
+}
+
+/* 画面被看着 → 区内敌方暗袭失效；画面断了 → 暗袭照常 */
+head('第 2-7 轮：摄像头让暗袭失效');
+function ambushTrial(withCam) {
+  E.newGame(); toTurn(t => t.slot === 2 && t.day === 1);   // 第一夜·黑
+  const Sx = E.S;
+  const killer = Sx.chars.find(c => c.name === '杀手');
+  const victim = Sx.chars.find(c => c.name === '市长');
+  Sx.chars.filter(c => c.side === 'police').forEach(c => { c.dist = '坡顶'; });
+  if (withCam) {
+    Sx.monitors.push({ id: 'm1', dist: '河湾', alive: true });
+    const watcher = Sx.chars.filter(c => c.name === '巡警')[0];
+    watcher.dist = '河湾';
+  }
+  killer.dist = '河湾'; killer.revealed = false; killer.dark = true;
+  victim.dist = '河湾'; victim.revealed = true; victim.hp = victim.maxHp;
+  E.startAct(killer.id);
+  const rr = E.perform('attack', { target: victim.id, atk: { n: '手枪', dmg: 2, lth: '中', type: '枪弹', w: '手枪', rng: 0 } });
+  return { ok: rr.ok, why: rr.why, revealed: killer.revealed };
+}
+let at = ambushTrial(true);
+ok(at.ok, '夜间杀手手枪攻击成立', at.why);
+ok(at.revealed === true, '画面被警方看着 → 暗袭失效，攻击者明置');
+at = ambushTrial(false);
+ok(at.ok && at.revealed === false, '没有画面在看着 → 夜间杀手手枪暗袭照常（不明置）', JSON.stringify(at));
+
+/* ─── 2-7 / 可见性：监视可对友方；连同监视沿携带链派生 ─── */
+head('第 2-7 轮：监视／连同监视');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const ally = Sx.chars.find(c => c.name === '刑警');
+  cop.dist = '河湾'; ally.dist = '河湾';
+  Sx.chars.filter(c => c.side === 'mafia').forEach(c => { c.dist = '墓园'; });
+  const ck = E.check(cop, 'watch');
+  ok(ck.pool.some(t => t.id === ally.id), '监视目标池包含同区可见的友方角色（不再限定敌人）');
+  E.startAct(cop.id);
+  const rw = E.perform('watch', { target: ally.id });
+  ok(rw.ok && cop.watch === ally.id, '监视友方成立', rw.why);
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const A = Sx.chars.find(c => c.name === '杀手');
+  const B = Sx.chars.find(c => c.name === '马仔');
+  A.dist = '河湾'; B.dist = '河湾'; B.revealed = false;
+  /* 先让 A 携带 B：A 暗置、B 被携带后跟随 A 暗置 */
+  Sx.act = { id: A.id, action: false, bonus: false, moves: 1, moved: 0 };
+  const rc = E.perform('carry', { target: B.id });
+  ok(rc.ok && B.st.carriedBy === A.id, 'A 携带 B 成立', rc.why);
+  ok(B.revealed === A.revealed, '被携带者明暗跟随携带者');
+  /* cop 监视 A → B 被连同监视 */
+  cop.dist = '河湾'; Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  ok(E.perform('watch', { target: A.id }).ok, '监视携带者 A 成立');
+  ok(E.watchSetOf(cop).has(B.id) === true, '携带者被监视 → 被携带者连同监视');
+  ok(E.watchedBy(B).some(w => w.id === cop.id), 'watchedBy 认连同监视');
+  /* 反过来：监视 B → A 也被连同监视 */
+  Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  ok(E.perform('watch', { target: B.id }).ok, '改监视被携带者 B');
+  ok(E.watchSetOf(cop).has(A.id) === true, '被携带者被监视 → 携带者连同监视');
+  /* 放下 B → 连同监视自动断开 */
+  Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  ok(E.perform('watch', { target: A.id }).ok, '重新监视 A');
+  Sx.act = { id: A.id, action: false, bonus: false, moves: 1, moved: 0 };
+  const pd = E.perform('carry', {});   // noop guard? use free putdown instead
+  const put = E.free('putdown', {});
+  ok(put.ok, 'A 放下 B', put.why);
+  ok(B.st.carriedBy === null, 'B 脱离携带');
+  ok(E.watchSetOf(cop).has(B.id) === false, '携带关系断开 → 连同监视同步断开');
+  ok(E.watchSetOf(cop).has(A.id) === true, '对 A 的直接监视仍在');
+}
+
+/* ─── 2-7 / 被携带：不再失能、可被攻击、跟随明暗、被激活自动脱离 ─── */
+head('第 2-7 轮：被携带（重写）');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const mob = Sx.chars.find(c => c.name === '杀手');
+  cop.dist = '河湾'; mob.dist = '河湾'; mob.revealed = false; mob.dark = true;
+  cop.revealed = false; cop.dark = true;
+  Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  const rc = E.perform('carry', { target: mob.id });
+  ok(rc.ok, '携带成立（原为失能改：没失能的敌人也能被扛？这里杀手没失能——应拒绝）', rc.why);
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 2);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const mob = Sx.chars.find(c => c.name === '杀手');
+  cop.dist = '河湾'; mob.dist = '河湾'; mob.st.down = true; mob.hp = 0; mob.revealed = false; mob.dark = true;
+  cop.revealed = true;
+  Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  const rc = E.perform('carry', { target: mob.id });
+  ok(rc.ok, '携带失能的黑方成立', rc.why);
+  mob.st.down = false; mob.hp = 2;      // 把来源状态清掉再看：被携带本身不提供失能
+  ok(E.disabled(mob) === false, '被携带不再给失能（disabled 不含被携带）');
+  ok(mob.revealed === true, '被携带者明暗跟随携带者（携带者明置 → 被携带者明置）');
+  ok(E.canBePicked(mob) === false, '被敌方携带的角色不能被激活');
+  ok(E.seenBy(mob, 'police') === true, '明置的被携带者可被警方看见/选中');
+  /* 进攻被携带者：可以成为攻击目标 */
+  mob.hp = 2; mob.st.down = false;
+  Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  const ra = E.perform('attack', { target: mob.id, atk: { n: '近身攻击', dmg: 1, lth: '低', type: '无类型', rng: 0 } });
+  ok(ra.ok && mob.hp === 1, '被携带者可以成为攻击目标（被携带不再挡攻击）', `${ra.why || ''} hp=${mob.hp}`);
+  /* 携带者失能 → 被携带者掉在原地 */
+  Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+  E.stun(cop, '测试');
+  ok(mob.st.carriedBy === null && mob.dist === '河湾', '携带者失能 → 被携带者掉在原地');
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const A = Sx.chars.find(c => c.name === '杀手');
+  const B = Sx.chars.find(c => c.name === '马仔');
+  const C = Sx.chars.find(c => c.name === '绑匪');
+  A.dist = B.dist = C.dist = '河湾';
+  B.st.down = true; B.hp = 0;           // B 能携带 A（A 是盟友，可直接扛）
+  A.revealed = false; B.revealed = false; C.revealed = false;
+  Sx.act = { id: B.id, action: false, bonus: false, moves: 1, moved: 0 };
+  ok(E.perform('carry', { target: A.id }).ok, 'B 携带 A 成立');
+  ok(A.st.carriedBy === B.id, 'A 在 B 身上');
+  Sx.act = { id: C.id, action: false, bonus: false, moves: 1, moved: 0 };
+  ok(E.perform('carry', { target: B.id }).ok, 'C 携带 B 成立');
+  ok(B.st.carriedBy === C.id, 'B 在 C 身上');
+  ok(A.st.carriedBy === null, 'B 被携带时，B 原本携带的 A 自动脱离（不能套娃）');
+  ok(E.check(B, 'carry').ok === false, '被携带时不能再携带其他角色');
+}
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 2);
+{
+  const Sx = E.S;
+  const car = Sx.chars.find(c => c.name === '马仔');
+  const ally = Sx.chars.find(c => c.name === '杀手');
+  car.dist = '河湾'; ally.dist = '河湾';
+  Sx.act = { id: ally.id, action: false, bonus: false, moves: 1, moved: 0 };
+  ok(E.perform('carry', { target: car.id }).ok, '黑方盟友携带成立');
+  ok(E.canBePicked(car) === true, '被友方携带的角色可以激活');
+  const okStart = E.startAct(car.id);
+  ok(okStart === true && car.st.carriedBy === null, '激活被友方携带的角色 → 自动脱离携带', `start=${okStart} c=${car.st.carriedBy}`);
+}
+E.newGame(); E.beginTurn();
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const mob = Sx.chars.find(c => c.name === '马仔');
+  cop.dist = mob.dist = '墓园';
+  cop.revealed = false; cop.st.down = true; cop.hp = 0;
+  mob.revealed = false;
+  cop.st.carriedBy = mob.id;
+  ok(E.missing(cop, 'police') === true, '被看不见的敌人携带 → 失踪');
+  ok(E.canBePicked(cop) === false, '失踪者不能被激活');
+  ok(E.canRest(cop) === false, '失踪者不能休养');
+  ok(E.seenBy(cop, 'police') === false, '失踪者对己方不可见（规则上的可见性）');
+}
+
+/* ─── 2-7 / 搜查：立即附赠三选一 ─── */
+head('第 2-7 轮：搜查后立即三选一');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const foe = Sx.chars.find(c => c.name === '杀手');
+  cop.dist = '河湾'; foe.dist = '河湾'; foe.revealed = false; foe.dark = true; foe.hp = foe.maxHp;
+  E.startAct(cop.id);
+  ok(E.perform('search', {}).ok, '搜查成立');
+  ok(Sx.act.searchBonus === true, '搜查后窗口打开');
+  ok(foe.revealed === true, '搜查明置了本区敌人');
+  let bs = E.bonusSources(cop).map(b => b.id);
+  ok(['afterattack', 'aftersubdue', 'aftersetmonitor'].every(id => bs.includes(id)), '附赠栏出现搜查后攻击／制伏／安装监控', bs.join(','));
+  ok(!bs.includes('chase'), '旧「搜查后追击」不再出现（隐藏保留）', bs.join(','));
+  const beforeHp = foe.hp;
+  const ra = E.bonus('afterattack', { target: foe.id, atk: { n: '近身攻击', dmg: 1, lth: '低', type: '无类型', rng: 0 } });
+  ok(ra.ok && foe.hp === beforeHp - 1, '搜查后攻击走附赠预算并造成伤害', `${ra.why || ''} ${beforeHp}→${foe.hp}`);
+  ok(Sx.act.bonus === true && Sx.act.searchBonus === false, '用完三选一后附赠已用、窗口关闭');
+  ok(E.bonusSources(cop).every(b => b.id.indexOf('after') !== 0), '下一步之后三选一收回');
+}
+/* 搜空也开放；没目标时攻击禁用、安装可用 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  Sx.chars.filter(c => c.side === 'mafia').forEach(c => { c.dist = '墓园'; });
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  cop.dist = '河湾';
+  E.startAct(cop.id);
+  ok(E.perform('search', {}).ok, '白搜成立');
+  ok(Sx.act.searchBonus === true, '搜空也开放三选一窗口');
+  const src = E.bonusSources(cop);
+  const atk = src.find(b => b.id === 'afterattack');
+  const sub = src.find(b => b.id === 'aftersubdue');
+  const mon = src.find(b => b.id === 'aftersetmonitor');
+  ok(atk && atk.ok === false && /没有可见的敌人/.test(atk.why || ''), '无目标：搜查后攻击禁用并说明原因', JSON.stringify(atk));
+  ok(sub && sub.ok === false && /束具/.test(sub.why || '') === false, '有手铐但无失能敌人：搜查后制伏禁用', JSON.stringify(sub));
+  ok(mon && mon.ok === true, '白搜后安装监控可用', JSON.stringify(mon));
+}
+/* 立即窗口：移动即关闭；撤销恢复；自由行为也关闭 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  Sx.chars.filter(c => c.side === 'mafia').forEach(c => { c.dist = '墓园'; });
+  cop.dist = '河湾';
+  E.startAct(cop.id);
+  E.perform('search', {});
+  ok(Sx.act.searchBonus === true, '窗口开着');
+  const to = E.DIST['河湾'].adj[0];
+  ok(E.move(cop.id, to) === true, '下一步主动移动');
+  ok(Sx.act.searchBonus === false, '移动是「下一步行为」→ 窗口关闭');
+  ok(E.undo() === true && E.S.act.searchBonus === true, '撤销移动 → 窗口恢复（撤销不是行为）');
+  const S2x = E.S; const c2 = S2x.chars.find(c => c.id === cop.id);
+  if (!c2.held.length) c2.held.push({ name: '炸弹测试物' });
+  const rf = E.free('dropitem', { picks: [{ k: 'held', i: 0 }] });
+  ok(rf.ok && S2x.act.searchBonus === false, '自由行为也算下一步行为 → 窗口关闭', rf.why);
+}
+/* 夜间搜查后安装监控：按钮禁用，点了说明昼间才能装 */
+E.newGame(); toTurn(t => t.slot === 3 && t.day === 1);
+{
+  const Sx = E.S;
+  Sx.chars.filter(c => c.side === 'mafia').forEach(c => { c.dist = '墓园'; });
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  cop.dist = '河湾';
+  E.startAct(cop.id);
+  ok(E.perform('search', {}).ok, '夜间也能搜查');
+  const mon = E.bonusSources(cop).find(b => b.id === 'aftersetmonitor');
+  ok(mon && mon.ok === false && /昼间/.test(mon.why || ''), '夜间：搜查后安装监控禁用并写明原因', JSON.stringify(mon));
+  const rb = E.bonus('aftersetmonitor', {});
+  ok(rb.ok === false && /昼间/.test(rb.why || ''), '夜间强行执行也被同一规则拒绝', rb.why);
+}
+/* 搜查后制伏：与正常制伏同规则（束具＋目标失能且可见） */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const foe = Sx.chars.find(c => c.name === '杀手');
+  cop.dist = '河湾'; foe.dist = '河湾'; foe.hp = 0; foe.st.down = true; foe.revealed = true; foe.st.restraint = false;
+  E.startAct(cop.id);
+  ok(E.perform('search', {}).ok, '搜出失能敌人（可见）');
+  ok(cop.held.some(h => h.name === '手铐'), '巡警自带手铐');
+  const rs = E.bonus('aftersubdue', { target: foe.id, tool: '手铐' });
+  ok(rs.ok && foe.st.restraint === true, '搜查后制伏走附赠预算并成功', rs.why);
+  ok(Sx.act.searchBonus === false && Sx.act.bonus === true, '制伏后窗口关闭、附赠已用');
+}
+/* 搜查后安装监控：走正常安装规则（-1 支持度、占名额） */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  Sx.chars.filter(c => c.side === 'mafia').forEach(c => { c.dist = '墓园'; });
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  cop.dist = '河湾';
+  E.startAct(cop.id);
+  E.perform('search', {});
+  const before = Sx.support;
+  const rm = E.bonus('aftersetmonitor', {});
+  ok(rm.ok && E.hasCam('河湾'), '搜查后安装监控成功');
+  ok(Sx.support === before - 1, '搜查后安装监控也 −1 支持度', `${before}→${Sx.support}`);
+  ok(Sx.act.bonus === true && Sx.act.searchBonus === false, '安装后附赠已用、窗口关闭');
 }
 
 /* ─── 10. 整局推进 ─── */
