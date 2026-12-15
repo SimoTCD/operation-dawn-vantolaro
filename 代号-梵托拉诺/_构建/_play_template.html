@@ -1832,8 +1832,10 @@ button.stjump:hover{border-color:var(--c-ui-textDim)}
 .pg-cols{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;row-gap:7px}
 /* 第 2-4 轮：横屏下「同一行的两个 set 高度相等」——
    两列不是各自一块，而是共用同一套行轨道（subgrid）。左列第 i 张和右列第 i 张
-   占同一行，行高取两者较高者，两张卡一起拉齐；行数由 renderPregame 写进 inline。 */
-.pg-col{display:grid;grid-template-rows:subgrid;align-content:start}
+   占同一行，行高取两者较高者，两张卡一起拉齐。
+   行数由 renderPregame 写进 .pg-cols 的 CSS 变量 --pg-rows（不要写 inline grid-row：
+   竖屏媒体查询要把它退回 auto，inline 会压过媒体查询，两列挤在一起）。 */
+.pg-col{display:grid;grid-template-rows:subgrid;grid-row:1 / span var(--pg-rows,6);align-content:start}
 .pg-col .pg-hd{display:flex;align-items:baseline;gap:8px;margin-bottom:0;
   font-size:calc(13px * var(--ui));font-weight:600}
 .pg-col .pg-hd i{width:7px;height:7px;border-radius:50%;background:currentColor}

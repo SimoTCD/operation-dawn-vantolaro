@@ -869,6 +869,10 @@ E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 const S13 = E.S;
 const pA = S13.chars.filter(c => c.name === '巡警')[0];   // 电击枪 + 手铐
 const pB = S13.chars.filter(c => c.name === '刑警')[0];   // 手枪 + 手铐
+/* v1.5.17 起初始物品都有搜查证、巡警也有搜查证 —— 这一段只测「3 件上限」，
+   先把两人重置成老口径的两件，免得背景里的搜查证把上限提前占满。 */
+pA.held = [{ name: '电击枪' }, { name: '手铐' }];
+pB.held = [{ name: '手枪' }, { name: '手铐' }];
 pA.dist = '车站'; pB.dist = '车站';
 const foe = S13.chars.find(c => c.name === '马仔');
 foe.dist = '车站';
@@ -1034,7 +1038,7 @@ dick.dist = '车站';
 dick.equip.push({ name: '轻型防弹衣', dur: 2 });
 E.kill(dick, '测试');
 ok(dick.held.length === 0 && dick.equip.length === 0, '死亡 → 手上与身上都清空');
-ok(S16.ground.filter(g => g.dist === '车站').length === 3, '三件（手枪／手铐／防弹衣）都掉在车站',
+ok(S16.ground.filter(g => g.dist === '车站').length === 4, '四件（手枪／手铐／搜查证／防弹衣）都掉在车站',
    JSON.stringify(S16.ground.map(g => g.name)));
 
 /* ─── 9.10 天网只给警方 ─── */
@@ -1323,58 +1327,106 @@ rBuy = E.perform('buy', { stack: 'black', item: blk0 });
 ok(rBuy.ok, '夜里买得了黑市', rBuy.why);
 ok(!Sm.blackMarketOpen, '买完黑市就关了（全局一次）');
 
-/* ─── 9.21 假证件：被警方搜查时自动烧掉（D4，v1.6.0）─── */
-head('假证件（D4）：搜查时自动消耗');
+/* ─── 9.21 假证件：2 耐久，每次被警方搜查扣 1 点（v1.5.17）─── */
+head('假证件：2 耐久 → 两次搜查后消耗');
 E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 const SF = E.S;
 const copF = SF.chars.filter(c => c.name === '巡警')[0];
 const spiv = SF.chars.find(c => c.side === 'mafia');
 copF.dist = '车站'; spiv.dist = '车站';
 spiv.revealed = false; spiv.dark = true;
-spiv.held.push({ name: '假证件' });
+spiv.held.push({ name: '假证件', dur: 2 });
 openAct(copF.id);
 r = E.perform('search', {});
-ok(r.ok, '搜查：同区有暗置的黑方，搜得动', r.why);
-ok(!spiv.revealed, '假证件生效：这次搜查没能让他明置');
-ok(!spiv.held.some(h => h.name === '假证件'), '假证件被消耗掉了');
+ok(r.ok, '搜查：同区有暗置的黑方，搜得动（巡警自带搜查证）', r.why);
+ok(!spiv.revealed, '第 1 次搜查：假证件挡下，没能明置');
+ok(spiv.held.some(h => h.name === '假证件' && h.dur === 1), '假证件剩 1 点耐久（仍在手上）',
+   JSON.stringify(spiv.held));
 ok(SF.log.some(l => /假证件/.test(l.msg || '')), '日志里写明了假证件');
+openAct(copF.id);
+r = E.perform('search', {});
+ok(r.ok && !spiv.revealed, '第 2 次搜查：假证件再挡一次');
+ok(!spiv.held.some(h => h.name === '假证件'), '2 点耐久用尽 → 假证件移出游戏');
+openAct(copF.id);
+r = E.perform('search', {});
+ok(r.ok && spiv.revealed, '第 3 次搜查：没有假证件了 → 被明置', r.why);
 
-/* 已经明置的人：证件不会被白白烧掉 */
+/* 已经明置的人：耐久不会被白白消耗 */
 spiv.revealed = true; spiv.dark = false;
-spiv.held.push({ name: '假证件' });
+spiv.held.push({ name: '假证件', dur: 2 });
 openAct(copF.id);
 r = E.perform('search', {});
 ok(r.ok, '搜查：已明置的黑方照样搜得动', r.why);
-ok(spiv.held.some(h => h.name === '假证件'), '已明置的人不会白烧证件');
+ok(spiv.held.some(h => h.name === '假证件' && h.dur === 2), '已明置的人不会白扣假证件耐久');
 
-/* 不是「警方搜查」就不触发 —— 假证件只认这一种场景 */
-E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
-const SMf = E.S;
-const mfS = SMf.chars.find(c => c.side === 'mafia');
-const copT = SMf.chars.find(c => c.side === 'police');
-mfS.dist = '石板巷'; copT.dist = '石板巷'; copT.revealed = false; copT.dark = true;
-copT.held.push({ name: '假证件' });
-openAct(mfS.id);
-r = E.perform('search', {});
-ok(r.ok, '黑方也能搜查', r.why);
-ok(copT.held.some(h => h.name === '假证件'), '黑方搜查不会触发假证件（只认警方的搜查）');
-
-/* ─── 9.22 搜查令＝刑警那条特性（第 9 轮数据表 v1.5.5.1）─── */
-head('搜查令：白搜一趟不必明置自己');
-/* 数据表里两句话是同一个意思：
-   刑警「搜查时若未搜出敌人，则不会明置。」／搜查令「搜查时若未搜出敌人，则不会明置（携带即生效）。」
-   所以引擎只认一个判断（刑警 or 身上有搜查令），这里三条分别钉住「有、没有、刑警」。 */
+/* 假证件占 3 件上限：2 耐久＝非一次性 */
+ok(E.isOnceItem('假证件') === false, '假证件不是一次性物品（占 3 件上限）');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
 {
-  const quiet = (wantDetective, withWarrant) => {
+  const Sx = E.S;
+  const det = Sx.chars.find(c => c.side === 'mafia' && c.name === '私家侦探');
+  ok(det && det.held.some(h => h.name === '假证件' && h.dur === 2), '黑方私家侦探开局带假证件（2 耐久）',
+     det && JSON.stringify(det.held));
+  ok(E.heldCount(det) === 2, '黑方私家侦探：手枪＋假证件 = 2 件非一次性（占格）', E.heldCount(det));
+}
+
+/* ─── 9.22 搜查证：须装备搜查证的警方角色（v1.5.17）─── */
+head('搜查证：只有装备它的警方角色能搜查');
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const pat = Sx.chars.filter(c => c.name === '巡警')[0];
+  const det = Sx.chars.find(c => c.name === '刑警');
+  const swSet = SETS.police.find(x => x.id === 'p-swat');
+  ok(pat.held.some(h => h.name === '搜查证'), '巡警开局带搜查证', JSON.stringify(pat.held));
+  ok(det.held.some(h => h.name === '搜查证'), '刑警开局带搜查证', JSON.stringify(det.held));
+  const swInit = RULES.roles.find(x => x.name === '特警' || x['名称'] === '特警')['initial'];
+  ok(swInit && swInit.some(x => x.item === '搜查证'), '特警初始物品有搜查证（数据表）', JSON.stringify(swInit));
+  E.newGame({ police: swSet.police, mafia: SETS.mafia[0].mafia,
+    start: Object.assign({}, swSet.start, SETS.mafia[0].start), hideout: SETS.mafia[0].hideout });
+  const sw = E.S.chars.find(c => c.name === '特警');
+  ok(sw && sw.held.some(h => h.name === '搜查证'), '特警突击开局：特警手里有搜查证', sw && JSON.stringify(sw.held));
+  ok(!sw.equip.some(e => e.name === '搜查证'), '搜查证进持有（不是护甲位）');
+
+  /* 警方私家侦探：手枪＋搜查证；黑方私家侦探：手枪＋假证件 */
+  E.newGame();
+  const pDet = E.S.chars.find(c => c.side === 'police' && c.name === '私家侦探');
+  const mDet = E.S.chars.find(c => c.side === 'mafia' && c.name === '私家侦探');
+  ok(pDet.held.some(h => h.name === '手枪') && pDet.held.some(h => h.name === '搜查证')
+     && !pDet.held.some(h => h.name === '假证件'), '警方私家侦探：手枪＋搜查证（无假证件）',
+     JSON.stringify(pDet.held));
+  ok(mDet.held.some(h => h.name === '手枪') && mDet.held.some(h => h.name === '假证件')
+     && !mDet.held.some(h => h.name === '搜查证'), '黑方私家侦探：手枪＋假证件（无搜查证）',
+     JSON.stringify(mDet.held));
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const pat = Sx.chars.filter(c => c.name === '巡警')[0];
+  pat.held = pat.held.filter(h => h.name !== '搜查证');
+  ok(E.check(pat, 'search').ok === false && /搜查证/.test(E.check(pat, 'search').why || ''),
+     '没有搜查证的警方角色：check(search) 不成立，理由点名搜查证', E.check(pat, 'search').why);
+  openAct(pat.id);
+  const rr = E.perform('search', {});
+  ok(rr.ok === false && /搜查证/.test(rr.why || ''), 'perform(search) 同样被拒绝', rr.why);
+
+  const mob = Sx.chars.find(c => c.side === 'mafia');
+  mob.held.push({ name: '搜查证' });
+  ok(E.check(mob, 'search').ok === false, '黑方即使拿到搜查证也不能搜查', E.check(mob, 'search').why);
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  /* 白搜一趟不必明置自己：刑警特性，或旧被动物品「警官证」（原搜查令）。 */
+  const quiet = (wantDetective, withBadge) => {
     E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
     const Sx = E.S;
-    // 把黑方全赶到码头，车站就空了 —— 一次「什么都没搜到」的搜查
     Sx.chars.filter(x => x.side !== 'police').forEach(x => { x.dist = '码头'; });
-    const cop = Sx.chars.find(x => x.side === 'police');
+    const cop = Sx.chars.find(x => x.side === 'police' && x.name !== '市长');
+    cop.held.push({ name: '搜查证' });
     const keepRole = cop.roleId;
-    if (wantDetective) cop.roleId = 'detective';   // 只借这一条判断，别的都不看
+    if (wantDetective) cop.roleId = 'detective';
     cop.dist = '车站'; cop.revealed = false; cop.dark = true;
-    if (withWarrant) cop.held.push({ name: '搜查令' });
+    if (withBadge) cop.held.push({ name: '警官证' });
     openAct(cop.id);
     const rr = E.perform('search', {});
     const out = { ok: rr.ok, why: rr.why, revealed: cop.revealed, held: cop.held.map(h => h.name) };
@@ -1382,10 +1434,10 @@ head('搜查令：白搜一趟不必明置自己');
     return out;
   };
   let q = quiet(false, false);
-  ok(q.ok && q.revealed === true, '白搜：普通巡警会被明置（基准）', JSON.stringify(q));
+  ok(q.ok && q.revealed === true, '白搜：没有特性和警官证的警方会被明置（基准）', JSON.stringify(q));
   q = quiet(false, true);
-  ok(q.ok && q.revealed === false, '带搜查令：白搜一趟不明置自己', JSON.stringify(q));
-  ok(q.held.includes('搜查令'), '搜查令是持续被动，不会被消耗', q.held.join('、'));
+  ok(q.ok && q.revealed === false, '带警官证：白搜一趟不明置自己', JSON.stringify(q));
+  ok(q.held.includes('警官证'), '警官证是持续被动，不会被消耗', q.held.join('、'));
   q = quiet(true, false);
   ok(q.ok && q.revealed === false, '刑警：白搜一趟也不明置（原来那条没坏）', JSON.stringify(q));
 }

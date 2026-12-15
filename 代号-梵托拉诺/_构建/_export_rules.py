@@ -102,6 +102,66 @@ def rows(ws, header_row=3):
     return out
 
 
+INITIAL_ANNOT = {'已装备': 'equipped', '未装备': 'unequipped', '仅警方': 'police', '仅黑方': 'mafia'}
+
+
+def parse_initial(text):
+    """「角色」页「初始物品」列 → 结构化清单（v1.5.17 起）。
+    语法：逗号或分号分隔；每项可带全角/半角括号注记，多个注记用逗号隔开：
+      · 已装备（默认）／未装备
+      · 仅警方／仅黑方（按这名角色本局所在阵营筛）
+    例：手枪；搜查证（已装备，仅警方）；假证件（已装备，仅黑方）
+    导出成 ASCII 字段，JS 不用碰中文注记（散落文案闸门不涨）。"""
+    out = []
+    text = (text or '').strip()
+    if not text or text == '无':
+        return out
+    # 只在括号外切分隔符（「搜查证（已装备，仅警方）」里的逗号是注记的分隔）
+    parts, buf, depth = [], '', 0
+    for ch in text:
+        if ch in '（(':
+            depth += 1
+        elif ch in '）)':
+            depth = max(0, depth - 1)
+        if depth == 0 and ch in '，,；;':
+            parts.append(buf); buf = ''
+        else:
+            buf += ch
+    if buf.strip():
+        parts.append(buf)
+    for part in parts:
+        part = part.strip()
+        if not part or part == '无':
+            continue
+        notes = []
+
+        def grab(m):
+            notes.extend([x.strip() for x in re.split(r'[，,、]', m.group(1)) if x.strip()])
+            return ''
+
+        rem = re.sub(r'[（(]([^（）()]*)[）)]', grab, part).strip()
+        cnt = 1
+        m = re.match(r'^(.*?)\s*[×xX]\s*(\d+)$', rem)
+        if m:
+            nm, cnt = m.group(1).strip(), int(m.group(2))
+        else:
+            nm = rem
+        equipped, only = True, None
+        for note in notes:
+            kind = INITIAL_ANNOT.get(note)
+            if not kind:
+                fail(f'「初始物品」的注记「{note}」不认识（只认 已装备／未装备／仅警方／仅黑方）：{part}')
+                continue
+            if kind == 'equipped':
+                equipped = True
+            elif kind == 'unequipped':
+                equipped = False
+            else:
+                only = kind
+        out.append({'item': nm, 'n': cnt, 'equipped': equipped, 'only': only})
+    return out
+
+
 def main():
     src = pick_sheet_file()
     wb = openpyxl.load_workbook(src, data_only=True)
@@ -194,6 +254,8 @@ def main():
 
     roles = rows(wb2['角色'])
     items = rows(wb2['物品'])
+    for rl in roles:
+        rl['initial'] = parse_initial(rl.get('初始物品') or rl.get('自带装备') or '')
     keywords = rows(wb2['关键词'])
     buildings = rows(wb2['建筑'])
 
@@ -346,13 +408,12 @@ def main():
         if '装备' in it.get('使用方式', '') and '（' not in it.get('效果', ''):
             fail(f'物品「{it["名称"]}」标了装备用法，但效果里没写部位「装备（X）：Y」')
 
-    # 角色自带装备必须在物品表里
+    # 角色初始物品必须在物品表里
     names = {i['名称'] for i in items}
     for rl in roles:
-        for part in re.split(r'[，,＋+]', rl.get('自带装备', '')):
-            part = re.sub(r'\s*[×xX]\s*\d+$', '', part.strip())   # 「治疗针 ×2」→「治疗针」
-            if part and part != '无' and part not in names:
-                fail(f'角色「{rl["名称"]}」自带「{part}」，但物品表里没有')
+        for it in rl.get('initial') or []:
+            if it['item'] not in names:
+                fail(f'角色「{rl["名称"]}」初始物品「{it["item"]}」，但物品表里没有')
 
     # ---------------- 常量（规则书里的数，只能手写在这） ----------------
     constants = {

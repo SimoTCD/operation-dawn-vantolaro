@@ -2037,7 +2037,8 @@ function charCard(c, withBtns) {
     return `<button class="itm-btn ${ill ? 'illegal' : ''}" data-held="${i}" data-cid="${esc(c.id)}">
       <span class="nm">${esc(h.name)}</span>${
       ill ? `<span class="ill">非法${ill}</span>` : ''}${
-      (d && d['效果'] && d['效果'].includes('消耗')) ? '<span class="go">一次性</span>' : '<span class="go">详情</span>'}</button>`;
+      h.dur != null ? `<span class="go">${esc(L('held.dur', { n: h.dur }))}</span>`
+        : ((d && d['效果'] && d['效果'].includes('消耗')) ? '<span class="go">一次性</span>' : '<span class="go">详情</span>')}</button>`;
   }).join('') : '<div class="itm" style="opacity:.4"><span class="nm">（无）</span></div>';
 
   return `
@@ -5094,6 +5095,7 @@ function renderPregame() {
      两列是共用行轨道的 subgrid：它们必须跨同样的行数（表头 + 最多那一边的卡数），
      否则行轨道对不上；行数写进 inline 的 grid-row，CSS 里的 subgrid 才能共用。 */
   const rows = 1 + Math.max(...['police', 'mafia'].map(side => SETS[side].length));
+  cols.style.setProperty('--pg-rows', String(rows));
   const col = (side, title) => {
     const cards = SETS[side].map(s => {
       const own = pgLineup(side === 'police' ? s.police : s.mafia);
@@ -5106,7 +5108,7 @@ function renderPregame() {
         <div class="meta">${lines.join('<br>')}</div>
       </button>`;
     }).join('');
-    return `<div class="pg-col ${side}" style="grid-row:1 / span ${rows}"><div class="pg-hd"><i></i>${esc(title)}
+    return `<div class="pg-col ${side}"><div class="pg-hd"><i></i>${esc(title)}
       <small>${side === 'police' ? L('pg.police') : L('pg.mafia')}</small></div>${cards}</div>`;
   };
   cols.innerHTML = col('police', '警方') + col('mafia', '黑方');

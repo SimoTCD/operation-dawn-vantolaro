@@ -52,6 +52,12 @@ RULES.items.forEach(it => {
   (ITEMS[it.名称] = ITEMS[it.名称] || []).push(it);
 });
 const def = n => (ITEMS[n] || [])[0] || null;
+/* 物品按 id 取显示名（v1.5.17 起）：引擎里不再写死「搜查证」「假证件」这类名字，
+   数据表改名不会让判定静默失效。 */
+const itemNameById = (id) => { const it = RULES.items.find(x => x.id === id); return it ? it.名称 : id; };
+const WARRANT = itemNameById('warrant');           // 搜查证（可执行搜查）
+const FAKEID = itemNameById('fakeid');             // 假证件（2 耐久）
+const QUIETPASS = itemNameById('policebadge');     // 警官证（旧搜查令的被动：空搜不明置）
 
 // 武器类：能拿来「攻击」的（用法标「攻击」）
 const weaponUses = (name) => (ITEMS[name] || []).filter(i => i['动作标签'] === '攻击');
@@ -227,15 +233,22 @@ function makeChar(name, camp, i) {
     lastBy: null,                       // 最近一次挨打：伤害来源（见 normSrc）
     hits: [],                           // 最近几次挨打的流水，给「反击来源」这类技能读
   };
-  // 自带装备
-  (r['自带装备'] || '').split(/[，,]/).map(s => s.trim()).filter(s => s && s !== '无').forEach(s => {
-    const m = s.match(/^(.*?)\s*×\s*(\d+)$/);
-    const nm = m ? m[1].trim() : s;
-    const n = m ? parseInt(m[2], 10) : 1;
-    for (let k = 0; k < n; k++) {
-      const sl = slotOf(nm);
-      if (sl) c.equip.push({ name: nm, dur: armorDur(nm), slot: sl });
-      else c.held.push({ name: nm });
+  /* 初始物品（数据表 v1.5.17 起在「角色」页「初始物品」）：
+     导出脚本把注记解析成 r.initial = [{item, n, equipped, only}]。
+     · only：'police'／'mafia' 只在对应阵营时发放（私家侦探按阵营拿搜查证／假证件）
+     · equipped：默认 true；只有护甲/头盔有装备位，其余一律进持有
+     · 非护甲但写了耐久度的（假证件）在持有里也带 dur —— 每用一次扣 1。 */
+  (r.initial || []).forEach(it => {
+    if (it.only && it.only !== SIDE2KEY[camp]) return;
+    for (let k = 0; k < (it.n || 1); k++) {
+      const sl = it.equipped === false ? null : slotOf(it.item);
+      if (sl) c.equip.push({ name: it.item, dur: armorDur(it.item), slot: sl });
+      else {
+        const h = { name: it.item };
+        const du = durOf(it.item);
+        if (du) h.dur = du;
+        c.held.push(h);
+      }
     }
   });
   return c;
@@ -252,11 +265,15 @@ const isNeutralRole = (c) => ((ROLES[c.name] || {})['阵营'] === '中立');
 const NM = (c) => c.name + '（' +
   (isNeutralRole(c) ? CAMP_CN[c.side] + '·' : '') + c.tag + '）';
 
+function durOf(name) {
+  // 物品效果里写的「拥有 N 点耐久度」（护甲、假证件等）；没有写就是 0
+  const d = def(name);
+  const m = d && d.效果.match(/拥有\s*(\d+)\s*点/);
+  return m ? parseInt(m[1], 10) : 0;
+}
 function armorDur(name) {
   // 轻型 2 / 重型 4 / 头盔 1 —— 从物品效果文本里读，避免写死
-  const d = def(name);
-  const m = d && d['效果'].match(/拥有\s*(\d+)\s*点/);
-  return m ? parseInt(m[1], 10) : 1;
+  return durOf(name) || 1;
 }
 
 function newGame(opts) {
@@ -1465,7 +1482,13 @@ function check(c, actName, ctx) {
       if (capLeft(self.dist) < 1) return { ok: false, why: `${self.dist} 的舆论容量已满` };
       return { ok: true };
     }
-    case 'search': return { ok: true };
+    case 'search': {
+      /* v1.5.17：搜查不再是警方通用动作 —— 只有装备着「搜查证」的警方角色能做。
+         搜查证从数据表物品 id=warrant 取名字；黑方拿到也不能用（「谁可执行」写死）。 */
+      if (self.side !== 'police') return { ok: false, why: '只有警方角色才能搜查' };
+      if (!hasItem(WARRANT)) return { ok: false, why: '需要装备' + WARRANT };
+      return { ok: true };
+    }
     /* 安装监控（v1.5 重写）：一颗摄像头管一个区，只有两个前提 ——
        现在是白天、这个区还没有摄像头（**天网也算摄像头**，所以三处官方建筑
        开局就装满了，装不进去）。 */
@@ -1613,9 +1636,16 @@ const heldCount = (c) => (c.held || []).filter(h => !isOnceItem(h.name)).length;
 function fakeIdBlocks(victim, searcher) {
   if (searcher.side !== 'police' || victim.side !== 'mafia') return false;
   if (victim.revealed) return false;
-  if (!(victim.held || []).some(h => h.name === '假证件')) return false;
-  consume(victim, '假证件');
-  log('rule', `${NM(victim)} 出示了<b>假证件</b>。本次搜查没能将其明置（假证件已被消耗）`);
+  const h = (victim.held || []).find(x => x.name === FAKEID)
+    || (victim.equip || []).find(x => x.name === FAKEID);
+  if (!h) return false;
+  const max = durOf(FAKEID) || 1;
+  h.dur = (h.dur == null ? max : h.dur) - 1;
+  if (h.dur <= 0) {
+    victim.held = (victim.held || []).filter(x => x !== h);
+    victim.equip = (victim.equip || []).filter(x => x !== h);
+  }
+  log('rule', `${NM(victim)} 出示了<b>${FAKEID}</b>。本次搜查没能将其明置（${FAKEID}耐久 −1，剩 ${h.dur}）`);
   return true;
 }
 /* ── 束具（§6.9.x）─────────────────────────────────────────────
@@ -1877,10 +1907,10 @@ function performRaw(name, p) {
       const here = S.chars.filter(x => x.dist === c.dist && x.side !== c.side && alive(x) && !disabled(x));
       if (!here.length) {
         if (c.side === 'police') checkHideout(c.dist);
-        /* 白搜一趟不必明置自己：**刑警的特性**，和**搜查令**的被动（第 9 轮）。
-           两句话在数据表里是同一个意思（「搜查时若未搜出敌人，则不会明置」），
-           所以这里合成一个判断 —— 携带即生效，不占动作、不用主动使用。 */
-        const quiet = hasRole(c, 'detective') || hasItem(c, '搜查令');
+        /* 白搜一趟不必明置自己：**刑警的特性**，或持有旧被动物品「警官证」
+           （原名搜查令，v1.5.18 改名；旧数据表里它是「搜查令」，名字由导出脚本带成常量）。
+           两句话是同一个意思（「搜查时若未搜出敌人，则不会明置」）。 */
+        const quiet = hasRole(c, 'detective') || hasItem(c, QUIETPASS);
         if (quiet) log('sys', `<b>${NM(c)}</b> 搜查了 ${c.dist}：<i>未发现任何黑方角色</i>（未搜出敌人，不必明置自己）`);
         else { reveal(c, '搜查'); log('sys', `<b>${NM(c)}</b> 搜查了 ${c.dist}：<i>未发现任何黑方角色</i>，只有他自己被明置了`); }
         break;
