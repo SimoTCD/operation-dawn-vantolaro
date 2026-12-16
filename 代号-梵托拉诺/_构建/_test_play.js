@@ -2662,6 +2662,79 @@ E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
   ok(Sx.act.bonus === true && Sx.act.searchBonus === false, '安装后附赠已用、窗口关闭');
 }
 
+
+/* ═══════════════════ 第 2-8 轮：记者「报道」放宽为可见即可 ═══════════════════ */
+head('第 2-8 轮：记者「报道」');
+{
+  /* 小阵容：警方带 1 名记者（中立角色，测试里暂挂警方侧）＋1 名巡警；黑方杀手＋马仔 */
+  const setup = () => E.newGame({ police: [['记者', 1], ['巡警', 1]], mafia: [['杀手', 1], ['马仔', 1]] });
+  setup(); toTurn(t => t.slot === 0 && t.day === 1);
+  {
+    const Sx = E.S;
+    const rep = Sx.chars.find(c => c.name === '记者');
+    const cop = Sx.chars.find(c => c.name === '巡警');
+    const mob = Sx.chars.find(c => c.name === '杀手');
+    const mob2 = Sx.chars.find(c => c.name === '马仔');
+    ok(rep.side === 'police' && rep.dist === '大拱门', '记者在大拱门（有报社）', `${rep.side} ${rep.dist}`);
+    ok(E.check(cop, 'report').ok === false, '非记者不能报道', E.check(cop, 'report').why);
+    /* 明置的敌人 → 记者可见，无需任何人监视 */
+    mob.dist = '河湾'; mob.revealed = true; mob.dark = false;
+    mob2.dist = '河湾'; mob2.revealed = false; mob2.dark = true;
+    const ck = E.check(rep, 'report');
+    ok(ck.ok && ck.pool.some(t => t.id === mob.id), '报道目标池含明置敌人（不需要监视）', ck.pool.map(t => t.name).join(','));
+    ok(!ck.pool.some(t => t.id === mob2.id), '暗置且无人看见的敌人不在报道目标池');
+    E.startAct(rep.id);
+    let rr = E.perform('report', { target: mob.id });
+    ok(rr.ok && mob.revealed, '记者在报社报道：目标明置，记者不明置', rr.why || `rep.revealed=${rep.revealed}`);
+    ok(rep.revealed === false, '在报社报道不必露脸');
+    /* 目标不可见：即使直接传 id 也拒绝（不能点名暗处的人） */
+    Sx.act = { id: rep.id, action: false, bonus: false, moves: 1, moved: 0 };
+    rr = E.perform('report', { target: mob2.id });
+    ok(rr.ok === false && mob2.revealed === false, '暗处的敌人不能被点名报道（引擎兜底）', rr.why);
+    /* 不在报社 → 记者也明置 */
+    rep.dist = '河湾';
+    mob2.revealed = true; mob2.dark = false;
+    Sx.act = { id: rep.id, action: false, bonus: false, moves: 1, moved: 0 };
+    rr = E.perform('report', { target: mob2.id });
+    ok(rr.ok && rep.revealed === true && mob2.revealed === true, '不在报社报道：双方都明置', rr.why || `rep=${rep.revealed}`);
+  }
+  /* 被己方监视的暗置敌人 → 仍是可见；且不要求是记者本人的监视 */
+  setup(); toTurn(t => t.slot === 0 && t.day === 1);
+  {
+    const Sx = E.S;
+    const rep = Sx.chars.find(c => c.name === '记者');
+    const cop = Sx.chars.find(c => c.name === '巡警');
+    const mob = Sx.chars.find(c => c.name === '杀手');
+    rep.dist = '大拱门'; cop.dist = '河湾'; mob.dist = '河湾'; mob.revealed = false; mob.dark = true;
+    /* 巡警监视杀手（另一个角色、且是盟友的监视） */
+    Sx.act = { id: cop.id, action: false, bonus: false, moves: 1, moved: 0 };
+    ok(E.perform('watch', { target: mob.id }).ok, '巡警监视杀手');
+    const ck = E.check(rep, 'report');
+    ok(ck.ok && ck.pool.some(t => t.id === mob.id), '被己方（他人）监视的敌人对记者可见 → 可报道');
+    E.startAct(rep.id);
+    const rr = E.perform('report', { target: mob.id });
+    ok(rr.ok && mob.revealed === true, '记者报道被监视的敌人成功（不必本人监视）', rr.why);
+  }
+  /* 摄像头画面 = 可见性来源（不是监视）：记者也能据此报道 */
+  setup(); toTurn(t => t.slot === 0 && t.day === 1);
+  {
+    const Sx = E.S;
+    const rep = Sx.chars.find(c => c.name === '记者');
+    const cop = Sx.chars.find(c => c.name === '巡警');
+    const mob = Sx.chars.find(c => c.name === '杀手');
+    rep.dist = '大拱门'; cop.dist = '钟楼';      /* 钟楼有天网且警方在本地 */
+    mob.dist = '钟楼'; mob.revealed = false; mob.dark = true;
+    ok(E.monitorLive('钟楼', 'police') === true, '钟楼天网画面在看着');
+    ok(E.seenBy(mob, 'police') === true, '画面被看着 → 区委内暗置敌人对警方可见');
+    ok(E.watchedBy(mob).length === 0, '但没有人监视他（摄像头不提供监视）');
+    const ck = E.check(rep, 'report');
+    ok(ck.ok && ck.pool.some(t => t.id === mob.id), '记者可报道「只被摄像头看见」的敌人（可见即可）');
+    E.startAct(rep.id);
+    const rr = E.perform('report', { target: mob.id });
+    ok(rr.ok && mob.revealed === true, '报道成功（靠可见性，不靠监视）', rr.why);
+  }
+}
+
 /* ─── 10. 整局推进 ─── */
 head('整局推进');
 E.newGame();

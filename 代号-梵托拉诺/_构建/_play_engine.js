@@ -1612,9 +1612,10 @@ function check(c, actName, ctx) {
       return { ok: true, need: 'district' };
     }
     case 'report': {
-      if (self.name !== '记者') return { ok: false, why: '只有记者才能进行报道' };
-      const pool = S.chars.filter(t => t.side !== self.side && alive(t) && seenBy(t, self.side) &&
-        S.chars.some(x => x.side === self.side && !disabled(x) && watchSetOf(x).has(t.id)));
+      if (!hasRole(self, 'reporter')) return { ok: false, why: '只有记者才能进行报道' };
+      /* 第 2-8 轮：报道不再要求「正被己方监视」——摄像头已不提供监视，放宽为
+         「一个你可见的敌方角色」（基本规则的可见性通则本来就管这一条，写明只为防误解）。 */
+      const pool = S.chars.filter(t => t.side !== self.side && alive(t) && seenBy(t, self.side));
       return { ok: true, need: 'target', pool };
     }
   }
@@ -2212,6 +2213,7 @@ function performRaw(name, p) {
     case 'report': {
       const t = t0(p.target);
       if (!t) return bad('无合法目标');
+      if (t.side === c.side || !alive(t) || !seenBy(t, c.side)) return bad('目标必须是对你可见的敌方角色');
       reveal(t, '记者报道');
       const atPaper = BLDG_AT(c.dist).filter(b => !isDown(c.dist, b)).includes('报社');
       if (!atPaper) reveal(c, '不在报社内');
