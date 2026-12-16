@@ -360,10 +360,13 @@ const helpless = c => !!(c && (c.st.down || c.st.jailed));
    于是被震慑、被制伏、被携带、被囚禁（包括笼里的）都能休养；
    昏迷（含昏迷＋濒死）不能。 */
 const canRest = c => {
-  if (!c || !alive(c) || c.st.down) return false;
+  if (!c || !alive(c)) return false;
   if (missing(c, c.side)) return false;      // 第 2-7 轮：失踪也不能休养
+  /* 第 2-9 轮：唯一例外＝在未被摧毁的医院里昏迷也可以休养（在那里休养会回满并醒来）。 */
+  if (c.st.down) return atHospital(c);
   return true;
 };
+const atHospital = c => !!c && BLDG_AT(c.dist).includes('医院') && !isDown(c.dist, '医院');
 
 const capLeft = k => Math.max(0, DIST[k].cap - S.caps[k].p - S.caps[k].m - S.capsDead[k]);
 const capFull = k => DIST[k].cap - S.capsDead[k];
@@ -1318,13 +1321,18 @@ function rest(id) {
   const c = byId(id);
   if (!c || !canRest(c) || c.side !== curSide()) return false;
   snapshot();
-  const atHospital = BLDG_AT(c.dist).includes('医院') && !isDown(c.dist, '医院');
+  const atHosp = atHospital(c);
   /* 医院那句「恢复全部生命值」＝**恢复数额等同于目标的生命值上限**，
      不是「补满差额」。两者对这一条的结果一样，但定义不能含糊：以后出现
      「把治疗效果变成伤害」的角色时，同一个「全部」要能直接喂给伤害。
      满血的人在医院休养，治疗量仍是「上限」，只是被 §6.1 的上限丢掉了。 */
-  const h = healTo(c, atHospital ? FULL : C.rest.heal);
-  log('sys', `<b>${NM(c)}</b> 休养${atHospital ? '（医院：回满）' : ''}：${h.before} → ${h.after} 生命值`);
+  const h = healTo(c, atHosp ? FULL : C.rest.heal);
+  log('sys', `<b>${NM(c)}</b> 休养${atHosp ? '（医院：回满）' : ''}：${h.before} → ${h.after} 生命值`);
+  /* 第 2-9 轮：昏迷也能在医院休养；回血后按「获得治疗会醒来」的旧口径醒过来。 */
+  if (c.hp > 0 && (c.st.down || c.st.dying)) {
+    wake(c);
+    log('sys', `${NM(c)} 恢复了意识`);
+  }
   if (c.st.stun) { c.st.stun = false; log('sys', `${NM(c)} 解除震慑`); }
   S.act = null; S.sel = null;
   nextTurn();
@@ -1596,13 +1604,15 @@ function check(c, actName, ctx) {
       return { ok: true, need: 'bomb', pool: bs };
     }
     case 'equip': return { ok: true, need: 'equip' };
-    /* 建筑给的用法（仍占动作位，但不在 21 条里） */
+    /* 建筑给的用法（第 2-9 轮：采购／打听改为附赠动作，不再能走动作位） */
     case 'buy': {
+      if (!ctx || !ctx.__bonus) return { ok: false, why: '采购是附赠动作，不能占用动作位' };
       const here = BLDG_AT(self.dist).filter(b => !isDown(self.dist, b));
       if (!here.includes('市场')) return { ok: false, why: '当前位置没有市场' };
       return { ok: true, need: 'buy' };
     }
     case 'inquire': {
+      if (!ctx || !ctx.__bonus) return { ok: false, why: '打听是附赠动作，不能占用动作位' };
       if (!BLDG_AT(self.dist).filter(b => !isDown(self.dist, b)).includes('酒馆')) return { ok: false, why: '当前位置没有酒馆' };
       return { ok: true, need: 'district' };
     }
@@ -1774,7 +1784,7 @@ function performRaw(name, p) {
   const c = byId(S.act.id);
   if (!c) return bad('该角色已被淘汰');
   if (asBonus) {
-    if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
+    if (p.__searchBonus && !S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
     if (S.act.bonus && !OVERDRAFT) return bad('本次激活期间已经执行过附赠动作');
   } else if (S.act.action && !OVERDRAFT) return bad('本次激活期间已经执行过动作');
   const ck = check(c, name, p);
@@ -2370,6 +2380,11 @@ function bonusSources(c) {
       ok: c.held.length > 0 || here.length > 0, why: '没有可销毁的物品' },
   ];
   if (hasRole(c, 'paramedic')) out.push({ id: 'firstaid-bonusaction', name: '快速急救', s: '可用附赠动作急救' });
+  /* 第 2-9 轮：建筑给的附赠动作（采购／打听／就医）。只在建筑未被摧毁、且人站在那个区时出现。 */
+  const bHere = BLDG_AT(c.dist).filter(b => !isDown(c.dist, b));
+  if (bHere.includes('市场')) out.push({ id: 'buy', name: '采购', s: '从市场拿一件物品', ok: true });
+  if (bHere.includes('酒馆')) out.push({ id: 'inquire', name: '打听', s: '问一个地区有几名敌人', ok: true });
+  if (bHere.includes('医院')) out.push({ id: 'hospitalheal', name: '就医', s: '恢复 1 点生命值', ok: true });
   if (hasRole(c, 'kidnapper')) {
     const has = c.held.some(h => isBind(h.name));
     out.push({ id: 'userope', name: '使用绳索', s: has ? '制伏同区失能敌人' : '没有绳索了',
@@ -2602,15 +2617,24 @@ function bonusRaw(id, p) {
     /* ── 第 2-7 轮：搜查后附赠三选一（与正常动作同一套 check / 结算，只换预算）── */
     case 'afterattack': {
       if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
-      return performRaw((p.atk && p.atk.sniper) ? 'snipe' : 'attack', Object.assign({}, p, { __bonus: true }));
+      return performRaw((p.atk && p.atk.sniper) ? 'snipe' : 'attack', Object.assign({}, p, { __bonus: true, __searchBonus: true }));
     }
     case 'aftersubdue': {
       if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
-      return performRaw('subdue', Object.assign({}, p, { __bonus: true }));
+      return performRaw('subdue', Object.assign({}, p, { __bonus: true, __searchBonus: true }));
     }
     case 'aftersetmonitor': {
       if (!S.act.searchBonus) return bad('当前没有搜查后的附赠动作');
-      return performRaw('setmonitor', Object.assign({}, p, { __bonus: true }));
+      return performRaw('setmonitor', Object.assign({}, p, { __bonus: true, __searchBonus: true }));
+    }
+    /* ── 第 2-9 轮：建筑给的三个附赠动作（跟正常动作走同一套 check／结算，只换预算）── */
+    case 'buy': return performRaw('buy', Object.assign({}, p, { __bonus: true }));
+    case 'inquire': return performRaw('inquire', Object.assign({}, p, { __bonus: true }));
+    case 'hospitalheal': {
+      if (!atHospital(c)) return bad('当前位置没有医院');
+      const h = healTo(c, 1);
+      log('sys', `<b>${NM(c)}</b> 就医：${h.before} → ${h.after} 生命值`);
+      break;
     }
     case 'chase': {
       /* 第 2-2 轮：追击只对「搜出时在同一区、现在还在同一区」的人成立。
@@ -2789,7 +2813,7 @@ global.E = {
   /* 调试：透支行动（第 15 轮） */
   setOverdraft, isOverdraft,
   /* 读取 */
-  byId, alive, disabled, helpless, canBePicked, canRest, seenBy, watchedBy, watchSetOf, carrierIsEnemy, monitorCovers, monitorLive, guardAt, skynetFor, isProtected, protectedByAura, missing, sealedFromWatch, mayorSealedInWatchScope, lookedUp, camAt, hasCam, camFeeds, assignTags,
+  byId, alive, disabled, helpless, canBePicked, canRest, atHospital, seenBy, watchedBy, watchSetOf, carrierIsEnemy, monitorCovers, monitorLive, guardAt, skynetFor, isProtected, protectedByAura, missing, sealedFromWatch, mayorSealedInWatchScope, lookedUp, camAt, hasCam, camFeeds, assignTags,
   NM, wake, downed, dying, checkHideout, tickCountdowns, dump, load, GAME_VERSION, SAVE_FORMAT,
   BLDG_AT, isDown,
   capLeft, capFull, totalCap, totalUsed,

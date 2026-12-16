@@ -149,7 +149,7 @@ const ACT_LABEL = {
 const actLabel = (id) => ACT_LABEL[id] || ACT_NAME[id] || E.AN(id);
 /* 不满足就整条不渲染（省得一排灰按钮占地方）：
    采购/打听/查地址 看地点；自爆 看有没有炸药。 */
-const LOC_ACTIONS = ['buy', 'inquire', 'lookup', 'selfdestruct'];
+const LOC_ACTIONS = ['lookup', 'selfdestruct'];
 
 /* ─────────────────────────── 焦点 ───────────────────────────
    全图只允许一个焦点：区 / 建筑 / 棋子，三者互斥。跟《城市区划图》同一套手感——
@@ -2245,7 +2245,13 @@ function restDialog(c) {
      于是鼠标打开时会补出一个「(Enter)」——「确定休养 (R 或 Enter) (Enter)」。
      现在两个来源合成一个：`keys` 交给 dlg()，它认「显示键位」这个设置；
      按钮文字就是「确定休养」四个字，不再看是谁把窗叫出来的。 */
-  dlg(L('rest.title'), `<b>${esc(c.name)}</b> 不移动，也不执行任何动作、附赠动作。<br>作为交换：${E.BLDG_AT(c.dist).includes('医院') ? '<b>恢复所有生命值</b>（位于医院）' : '<b>恢复 1 点生命值</b>'}${c.st.stun ? '，并<b>解除震慑状态</b>' : ''}。`,
+  /* 第 2-9 轮：昏迷也能在医院休养（回满并醒来）；休养句整段搬进 文案/界面.md 的 rest.* */
+  dlg(L('rest.title'), md(L('rest.body', {
+    n: c.name,
+    heal: L(E.atHospital(c) ? 'rest.heal.hosp' : 'rest.heal.norm'),
+    stun: c.st.stun ? L('rest.stun') : '',
+    wake: (c.st.down || c.st.dying) ? L('rest.wake') : '',
+  })),
     [{ label: L('dlg.cancel'), cls: 'ghost', fn: closeDlg },
      { label: L('rest.go'), cls: 'primary', fn: go, keys: 'R 或 Enter' }]);
   DLG_K.hot = { k: 'r', fn: go };
@@ -3430,7 +3436,6 @@ function clickAction(name) {
     case 'district': return chooseDistrict(c, name);
     case 'bomb': return chooseBomb(c, ck.pool);
     case 'equip': return chooseEquip(c);
-    case 'buy': return chooseBuy(c);
     case 'rescue': return chooseRescue(c, ck);
     case 'sabotage': return chooseSabotage(c, ck);
     case 'confirm': return confirmSelfBomb(c);
@@ -3805,7 +3810,7 @@ function chooseMonitor(c, exec) {
    移动是**填满的一片**，这两个是**描边在呼吸**，颜色再分开就不会认错。 */
 function chooseDistrict(c, name) {
   askDistrictTarget(E.ORDER.slice(), actLabel(name) + ' · ' + L('aim.pick.dist'),
-    (k) => run(() => E.perform(name, { district: k })), false, 'lime');
+    (k) => run(() => (name === 'inquire' ? E.bonus(name, { district: k }) : E.perform(name, { district: k }))), false, 'lime');
 }
 
 function chooseBomb(c, pool) {
@@ -3852,7 +3857,7 @@ function chooseBuy(c) {
     t: x.t,
     s: x.s + (E.def(x.t) && E.def(x.t)['效果'].includes('消耗') ? ' · 一次性（不占持物上限）' : ' · 占 1 件持物上限'),
     val: x.val,
-  })), (it) => run(() => E.perform('buy', it.val)));
+  })), (it) => run(() => E.bonus('buy', it.val)));
 }
 
 function chooseRescue(c, ck) {
@@ -3900,6 +3905,10 @@ function clickBonus(id) {
   if (id === 'giveitem') return bonusGive(c);
   if (id === 'takeitem') return bonusTake(c);
   if (id === 'destroyitem') return bonusDestroy(c);
+  /* 第 2-9 轮：建筑给的三个附赠动作（采购／打听／就医） */
+  if (id === 'buy') return chooseBuy(c);
+  if (id === 'inquire') return chooseDistrict(c, 'inquire');
+  if (id === 'hospitalheal') return run(() => E.bonus('hospitalheal', {}));
   if (id === 'firstaid-bonusaction') return chooseTarget(c, S().chars.filter(x => x.dist === c.dist && x.st.down), 'firstaid', (tid) => run(() => E.bonus('firstaid-bonusaction', { target: tid })));
   if (id === 'userope') return chooseTarget(c, S().chars.filter(x => x.dist === c.dist && x.side !== c.side && E.alive(x) && E.disabled(x) && !x.st.restraint), '使用绳索', (tid) => run(() => E.bonus('userope', { target: tid })));
   /* 第 2-7 轮：搜查后的附赠三选一。走和正常动作相同的入口（攻击选武器、制伏选目标与束具、安装走确认）。 */

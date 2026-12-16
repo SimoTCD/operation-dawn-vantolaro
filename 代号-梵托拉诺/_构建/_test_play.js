@@ -719,8 +719,9 @@ cuffCop.st.jailed = false; cuffCop.jailDist = null;
 cuffCop.st.carriedBy = stunCop.id;
 ok(E.canRest(cuffCop) === true, '被携带也能休养（只要不处于昏迷）');
 cuffCop.st.carriedBy = null;
+cuffCop.dist = '车站';                  // 非医院
 cuffCop.st.down = true;
-ok(E.canRest(cuffCop) === false, '昏迷不能休养（有且只有昏迷阻止休养）');
+ok(E.canRest(cuffCop) === false, '昏迷在非医院不能休养（只有昏迷阻止休养）');
 cuffCop.st.down = false; cuffCop.st.dying = true;
 ok(E.canRest(cuffCop) === true, '仅濒死（未昏迷）不阻止休养');
 cuffCop.st.dying = false;
@@ -1310,7 +1311,9 @@ mfB.dist = mkt;
 toTurn(t => t.side === 'mafia' && t.phase === '昼');
 const blk0 = Sm.market.black[0];
 E.startAct(mfB.id);
-let rBuy = E.perform('buy', { stack: 'black', item: blk0 });
+ok(E.perform('buy', { stack: 'public', item: Sm.market.public[0] }).ok === false,
+   '采购已改为附赠动作，不能占动作位');
+let rBuy = E.bonus('buy', { stack: 'black', item: blk0 });
 ok(!rBuy.ok && /夜/.test(rBuy.why || ''), '白天买不了黑市（提示里有「夜」）', rBuy.why);
 ok(Sm.market.black.includes(blk0), '白天失败不会把货吞掉');
 ok(Sm.blackMarketOpen, '白天失败也不会把黑市关掉');
@@ -1318,13 +1321,16 @@ ok(Sm.blackMarketOpen, '白天失败也不会把黑市关掉');
 // 公开市场白天照买
 const pub0 = Sm.market.public[0];
 E.startAct(mfB.id);
-rBuy = E.perform('buy', { stack: 'public', item: pub0 });
-ok(rBuy.ok, '公开市场白天照样能买', rBuy.why);
+rBuy = E.bonus('buy', { stack: 'public', item: pub0 });
+ok(rBuy.ok, '公开市场白天照样能买（附赠动作）', rBuy.why);
+ok(Sm.act.bonus === true, '采购占用附赠动作');
+ok(E.bonus('buy', { stack: 'public', item: Sm.market.public[0] }).ok === false,
+   '一次激活只有一个附赠动作（第二次采购被拒）');
 
 // 夜里
 toTurn(t => t.side === 'mafia' && t.phase === '夜');
 E.startAct(mfB.id);
-rBuy = E.perform('buy', { stack: 'black', item: blk0 });
+rBuy = E.bonus('buy', { stack: 'black', item: blk0 });
 ok(rBuy.ok, '夜里买得了黑市', rBuy.why);
 ok(!Sm.blackMarketOpen, '买完黑市就关了（全局一次）');
 
@@ -1467,6 +1473,51 @@ docR.dist = '新城';                     // 医院
 docR.hp = 1;
 E.rest(docR.id);
 ok(docR.hp === docR.maxHp, '医院休养把 1 血治到满', `${docR.hp}/${docR.maxHp}`);
+
+/* ─── 第 2-9 轮：医院「就医」附赠动作、昏迷也能在医院休养 ─── */
+head('医院：就医 + 昏迷可休养');
+E.newGame(); toTurn(t => t.side === 'police');
+{
+  const Sg = E.S;
+  const med = Sg.chars.find(c => c.side === 'police' && c.name === '急救员');
+  med.dist = '新城';                        // 医院
+  med.hp = Math.max(1, med.maxHp - 2);
+  const hp0 = med.hp;
+  ok(E.bonusSources(med).some(b => b.id === 'hospitalheal'), '位于医院：附赠动作列表里有「就医」');
+  E.startAct(med.id);
+  r = E.bonus('hospitalheal', {});
+  ok(r.ok && med.hp === hp0 + 1, '就医恢复 1 点生命值', r.why || `${hp0}→${med.hp}`);
+  ok(Sg.act.bonus === true, '就医占用附赠动作');
+  ok(E.bonus('hospitalheal', {}).ok === false, '一次激活只能就医一次（附赠动作已用）');
+  /* 不在医院：列表里没有，也不能执行 */
+  const copN = Sg.chars.find(c => c.side === 'police' && c !== med && !c.st.jailed);
+  copN.dist = '车站';
+  ok(!E.bonusSources(copN).some(b => b.id === 'hospitalheal'), '没有医院就没有「就医」');
+  openAct(copN.id);
+  r = E.bonus('hospitalheal', {});
+  ok(r.ok === false && /医院/.test(r.why || ''), '不在医院不能就医', r.why);
+  /* 医院被炸毁：不算医院 */
+  copN.dist = '铁桥'; Sg.buildingsDown['铁桥'] = ['医院'];
+  ok(E.atHospital(copN) === false, '医院被炸毁的区不算医院');
+  ok(E.bonus('hospitalheal', {}).ok === false, '医院被炸毁后不能就医');
+  delete Sg.buildingsDown['铁桥'];
+}
+E.newGame(); toTurn(t => t.side === 'police');
+{
+  const Se = E.S;
+  const downH = Se.chars.find(c => c.side === 'police' && c.name === '急救员');
+  downH.dist = '新城'; downH.hp = 0; downH.st.down = true;
+  ok(E.canRest(downH) === true, '位于医院的昏迷角色可以被选来休养');
+  E.rest(downH.id);
+  ok(!downH.st.down && downH.hp === downH.maxHp, '医院休养：回满并恢复意识', `${downH.hp}/${downH.maxHp}`);
+}
+E.newGame(); toTurn(t => t.side === 'police');
+{
+  const Sf = E.S;
+  const downX = Sf.chars.find(c => c.side === 'police' && c.name === '急救员');
+  downX.dist = '车站'; downX.hp = 0; downX.st.down = true;
+  ok(E.canRest(downX) === false, '昏迷在非医院仍不能休养');
+}
 
 /* ─── 9.23 淘汰：死亡 与 入狱（v1.6.2）─── */
 head('淘汰：死亡即明置、关系全断、不能再被监视／携带');
@@ -1733,11 +1784,14 @@ E.newGame(); E.beginTurn();
   A[1].dist = '石板巷'; A[1].revealed = false; A[1].st.stun = true;
   A[2].dist = '石板巷'; A[2].revealed = false; A[2].st.stun = false;
   openAct(pub.id);
-  Sy.act.action = false;
-  const r = E.perform('inquire', { district: '石板巷' });
-  ok(r.ok, '酒馆打听能执行', r.why);
+  ok(E.perform('inquire', { district: '石板巷' }).ok === false, '打听已改为附赠动作，不能占动作位');
+  const r = E.bonus('inquire', { district: '石板巷' });
+  ok(r.ok, '酒馆打听能执行（附赠动作）', r.why);
   const line = (Sy.log.filter(l => /打听了/.test(l.msg || '')).pop() || {}).msg || '';
-  ok(/1 名暗置且未失能的敌人/.test(line), '只数暗置且未失能的敌人', line);
+  ok(/1 名暗置且未失能的敌人/.test(line), '只数暗置且失能的敌人', line);
+  ok(E.bonus('inquire', { district: '石板巷' }).ok === false, '一次激活只有一个附赠动作（第二次打听被拒）');
+  openAct(pub.id);
+  ok(E.bonus('inquire', { district: '石板巷' }).ok, '酒馆打听没有使用次数限制（再激活可再打听）');
 }
 
 E.newGame(); E.beginTurn();
