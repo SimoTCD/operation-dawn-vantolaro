@@ -3871,7 +3871,51 @@ function chooseRescue(c, ck) {
     });
   });
   if (!items.length) return abortAct(L('rescue.none'));
-  pick(actLabel('rescue'), items, () => run(() => E.perform('rescue', {})));
+  pick(actLabel('rescue'), items, (it) => {
+    /* 第 2-10 轮：被解救者身上的束具由解救者决定去向（回收／掉地／销毁）。
+       劫囚分支：有守卫＝救援失败（自己会被铐），没有释放任何人，不用问。 */
+    let freed = ck.ally || [];
+    if (it.val && it.val.type === 'jail') {
+      const guards = S().chars.some(x => x.dist === c.dist && x.side !== c.side && E.alive(x) && !E.disabled(x));
+      freed = guards ? [] : (ck.cells || []).map(j => E.byId(j.id)).filter(Boolean);
+    }
+    askBoundDispose(c, freed, (decisions, auto) => {
+      const okGo = run(() => E.perform('rescue', { dispose: decisions }));
+      if (okGo && auto.length) tip(auto.map(x => L('bound.destroyed', { who: x.who, tool: x.tool })).join('\n'));
+    });
+  });
+}
+
+/* 第 2-10 轮：被解救者身上的束具怎么处置（逐件问；不能回收的强制销毁，不问）。
+   回收受 3 件持有上限限制；不够就灰掉并写明原因。 */
+function askBoundDispose(c, freed, done) {
+  const list = (freed || []).filter(x => x && x.st && x.st.bound)
+    .map(x => ({ id: x.id, who: nmTxt(x), tool: x.st.bound.name }));
+  const decisions = [];
+  const auto = [];
+  let slots = E.C.itemsHeldMax - E.heldCount(c);
+  let i = 0;
+  const next = () => {
+    if (i >= list.length) return done(decisions, auto);
+    const it = list[i++];
+    if (!E.canUseBind(c, it.tool)) {
+      decisions.push({ id: it.id, choice: 'destroy' });
+      auto.push(it);
+      return next();
+    }
+    const canTake = slots > 0;
+    const opts = [
+      { t: L('bound.take'), s: canTake ? L('bound.take.desc') : L('bound.take.full'), val: 'take', disabled: !canTake },
+      { t: L('bound.drop'), s: L('bound.drop.desc', { dist: c.dist }), val: 'drop' },
+      { t: L('bound.destroy'), s: L('bound.destroy.desc'), val: 'destroy' },
+    ];
+    pick(L('bound.title', { who: esc(it.who), tool: esc(it.tool) }), opts, (o) => {
+      decisions.push({ id: it.id, choice: o.val });
+      if (o.val === 'take') slots -= 1;
+      next();
+    });
+  };
+  next();
 }
 
 /* 破坏监控：目标只有一颗，也不需要选区，所以直接确认。
@@ -3941,7 +3985,7 @@ function clickBonus(id) {
     /* 追击的制伏和普通制伏同一套前提：手上得有束具。
        这不是「抓到现行就自动铐上」——谈判专家搜出人也铐不走，
        他的入口只有「谈判」，而谈判要求目标先明置。 */
-    const tie = c.held.concat(c.equip).some(h => h.name === '手铐' || h.name === '绳索');
+    const tie = E.bindsOf(c).length > 0;
     /* v1.5.5 实测问题 5：不再用弹窗列名字——那些「攻击或制伏 X/X 生命」的副标题
        又长又绕。让玩家在地图上点发亮的棋子（和普通攻击一样）。
        ★ 第 22 轮：**这里不再弹短提示**。顶部那条横幅（`#aimbar`）已经写着
@@ -3992,7 +4036,7 @@ function itemNote(n) {
   const r = rows.find(x => x['动作标签'] === '攻击') || rows[0] || {};
   let eff = String(r['效果'] || r['类别'] || '').replace(/\*\*/g, '').replace('（关键词）', '');
   eff = eff.split('。')[0].replace(/\s+/g, ' ').trim();
-  if (eff === '束具') eff = '束具 · 制伏用';
+  if (String(r['效果'] || '').includes('束具')) eff = '束具 · 制伏用';
   const ill = illOf(n);
   if (ill) {
     // 非法值比效果描述更要紧：宁可效果被截短，也要让「非法 N」完整露出来

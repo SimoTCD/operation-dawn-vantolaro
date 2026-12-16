@@ -556,6 +556,11 @@ function watchSetOf(w) {
 function seenBy(target, side) {
   if (!target) return false;
   if (target.side === side) return !missing(target, side);
+  /* 第 2-10 轮：一名被另一角色携带着的角色总是对其携带者可见。 */
+  if (target.st.carriedBy) {
+    const car = byId(target.st.carriedBy);
+    if (car && car.side === side) return true;
+  }
   if (target.revealed) return true;
   if (S.chars.some(w => w.side === side && !disabled(w) && watchSetOf(w).has(target.id))) return true;
   if (monitorLive(target.dist, side)) return true;
@@ -1555,7 +1560,10 @@ function check(c, actName, ctx) {
        束具不再由物品定义，而是由这个动作消耗；多种束具时由执行者选一种。 */
     case 'subdue': {
       const tools = bindsOf(self);
-      if (!tools.length) return { ok: false, why: '需要一件束具' };
+      if (!tools.length) {
+        const hasBind = (self.held || []).concat(self.equip || []).some(h => isBind(h.name));
+        return { ok: false, why: hasBind ? MSG_BIND_POLICE_ONLY : '需要一件束具' };
+      }
       /* 已被淘汰的人不是「已失能」的一员（§6.10）：尸体的手已经不用铐了。
          第 2-7 轮：目标须对你可见；「同阵营携带保护」保留（被己方盟友携带的人不能被敌方制伏）。 */
       const pool = S.chars.filter(t => t.dist === self.dist && t.side !== self.side &&
@@ -1687,10 +1695,20 @@ function fakeIdBlocks(victim, searcher) {
    手铐和绳索不再自带动作，它们只是「制伏」这个动作的弹药。
    一件物品是不是束具，只看它效果栏里的关键词。 */
 const isBind = (n) => { const d = def(n); return !!d && String(d['效果'] || '').includes('束具'); };
+/* 第 2-10 轮（D12）：束具的效果写在各自物品里 ——
+   · 「只有警方角色才能使用或回收此束具」＝警方专用（手铐）；
+   · 「明置自己和目标」＝制伏时双方明置；
+   · 「将目标的明暗状态变为和自己相同」＝目标的明暗跟随制伏者；
+   · 「销毁此物品不增加支持度」＝破例不给警方加分。都读效果栏，不写死物品名。 */
+const bindPoliceOnly = (n) => { const d = def(n); return !!d && String(d['效果'] || '').includes('只有警方角色才能使用'); };
+/* 同一句原因给 check 和 perform 共用（只留一处字面量）：手里只有警方专用束具的对方角色。 */
+const MSG_BIND_POLICE_ONLY = '该束具只有警方角色才能使用';
+const canUseBind = (c, n) => !!c && !!n && (!bindPoliceOnly(n) || c.side === 'police');
+const noDestroyBonus = (n) => { const d = def(n); return !!d && String(d['效果'] || '').includes('销毁此物品不增加支持度'); };
 const bindsOf = (c) => {
   const names = [];
-  (c.held || []).forEach(h => { if (isBind(h.name) && names.indexOf(h.name) < 0) names.push(h.name); });
-  (c.equip || []).forEach(e => { if (isBind(e.name) && names.indexOf(e.name) < 0) names.push(e.name); });
+  (c.held || []).forEach(h => { if (isBind(h.name) && canUseBind(c, h.name) && names.indexOf(h.name) < 0) names.push(h.name); });
+  (c.equip || []).forEach(e => { if (isBind(e.name) && canUseBind(c, e.name) && names.indexOf(e.name) < 0) names.push(e.name); });
   return names;
 };
 /* 束具离开身体：被解救、被淘汰（死亡或入狱）时，它掉在当地的地上（谁都能捡）。
@@ -1729,7 +1747,8 @@ function dropHeld(c, where) {
   log('sys', `${NM(c)} 持有的物品掉落在地：${names.join('、')}（位于 ${k}）`);
 }
 
-/* 制伏的四个入口（制伏动作／谈判／绳索／追击）都走这里：先撒手，再上铐。 */
+/* 制伏的四个入口（制伏动作／谈判／绳索／追击）都走这里：先撒手，再上铐。
+   第 2-10 轮：制伏时谁被明置，由所用的束具效果决定（negotiate 不用束具，自己明置双方）。 */
 function restrain(t, by, tool) {
   if (!t || t.st.restraint) return;
   breakWatch(t, '被制伏');
@@ -1739,9 +1758,48 @@ function restrain(t, by, tool) {
   t.cuffedBy = by;
   /* 束具用掉之后不是消失，是**换位置**——铐在他身上。 */
   t.st.bound = tool ? { name: tool, by } : null;
-  if (tool) log('rule', `${NM(t)} <b>被制伏</b>（${tool}）`);
+  if (tool) {
+    log('rule', `${NM(t)} <b>被制伏</b>（${tool}）`);
+    bindReveal(byId(by), t, tool);
+  }
   /* 这里**不**触发囚禁：制伏发生在原地（警察局里铐人也要等携带逻辑处理），
      否则在车站铐人就会被当成「已在警察局」而提前囚禁，抬进监狱的永久淘汰就丢了。 */
+}
+/* 束具自述它的明暗效果（读效果栏）。 */
+function bindReveal(c, t, tool) {
+  if (!c || !t) return;
+  const d = def(tool); const eff = d ? String(d['效果'] || '') : '';
+  if (eff.includes('明置自己和目标')) {
+    reveal(c, '制伏'); reveal(t, '被制伏');
+  } else if (eff.includes('变为和自己相同')) {
+    if (c.revealed) reveal(t, '被制伏');
+    else if (t.revealed) { hide(t); log('rule', `<b>${NM(t)}</b> 暗置（被制伏）`); }
+  }
+}
+/* 被解救时束具的去向（§9.7，第 2-10 轮）：回收／掉地／销毁。
+   不能回收（「只有警方角色才能使用或回收」的束具落到非警方手里）→ 强制销毁；
+   回收受 3 件持有上限限制；销毁不触发「销毁非法物品 +1」。 */
+function disposeBound(c, t, choice) {
+  const b = t && t.st && t.st.bound;
+  if (!b) return null;
+  const tool = b.name;
+  if (!canUseBind(c, tool)) choice = 'destroy';
+  if (choice === 'take') {
+    if (heldCount(c) >= C.itemsHeldMax) choice = 'drop';
+    else {
+      t.st.bound = null;
+      c.held.push({ name: tool });
+      log('rule', `<b>${NM(c)}</b> 回收了 ${NM(t)} 身上的 ${tool}`);
+      return 'take';
+    }
+  }
+  if (choice === 'destroy') {
+    t.st.bound = null;
+    log('rule', `<b>${NM(c)}</b> 销毁了 ${NM(t)} 身上的 ${tool}`);
+    return 'destroy';
+  }
+  dropBound(t, c.dist);
+  return 'drop';
 }
 
 /* 攻击后谁露脸：暗袭＝攻击者不因此明置。
@@ -1880,8 +1938,12 @@ function performRaw(name, p) {
          玩家看到的是「救了个寂寞」（第 20 轮做束具断言时才发现）。 */
       const ally = S.chars.filter(x => x.dist === c.dist && x.st.restraint && x.side === c.side
         && x.id !== c.id && !x.st.jailed);
+      /* 第 2-10 轮：被解救者的束具去向由解救者决定（p.dispose: [{id, choice}]）；
+         没给就掉地（旧行为），不能回收的束具一律强制销毁。 */
+      const choices = {};
+      (Array.isArray(p.dispose) ? p.dispose : []).forEach(d => { if (d && d.id) choices[d.id] = d.choice; });
       if (ally.length) {
-        ally.forEach(x => { x.st.restraint = false; x.cuffedBy = null; dropBound(x, c.dist); });
+        ally.forEach(x => { x.st.restraint = false; x.cuffedBy = null; if (x.st.bound) disposeBound(c, x, choices[x.id] || 'drop'); });
         log('rule', `${NM(c)} 解除了针对 ${ally.map(x => NM(x)).join('、')} 的制伏`);
         break;
       }
@@ -1896,9 +1958,8 @@ function performRaw(name, p) {
         cellJail.forEach(j => {
           const v = byId(j.id);
           v.st.jailed = false; v.st.restraint = false; v.jailDist = null;
-          /* 开铐：那副铐子掉在**救援者脚下**（§6.9.x）。羁押期间它一直在他身上，
-             现在人自由了、铐子留在原地 —— 以前这里直接清 restraint，束具凭空消失。 */
-          dropBound(v, c.dist);
+          /* 开铐：同样由解救者决定束具去向（§9.7，第 2-10 轮）；不能回收则强制销毁。 */
+          if (v.st.bound) disposeBound(c, v, choices[v.id] || 'drop');
           S.jail = S.jail.filter(x => x !== j);
           const N = j.n || tierN(v.tier);
           if (j.by === 'police') opinion(-(N + 1), `${NM(v)} 被救走（−N−1）`);
@@ -2032,12 +2093,14 @@ function performRaw(name, p) {
       const t = t0(p.target);
       if (!t) return bad('无合法目标');
       const tools = bindsOf(c);
-      if (!tools.length) return bad('需要一件束具');
+      if (!tools.length) {
+        const hasBind = (c.held || []).concat(c.equip || []).some(h => isBind(h.name));
+        return bad(hasBind ? MSG_BIND_POLICE_ONLY : '需要一件束具');
+      }
       const tool = tools.indexOf(p.tool) >= 0 ? p.tool : tools[0];
       payIllegalUse(c, tool);
       consume(c, tool);
       restrain(t, c.id, tool);
-      reveal(c, '制伏'); reveal(t, '被制伏');
       log('rule', `<b>${NM(c)}</b> 用 ${tool} 制伏了 <b>${NM(t)}</b>`);
       break;
     }
@@ -2386,7 +2449,7 @@ function bonusSources(c) {
   if (bHere.includes('酒馆')) out.push({ id: 'inquire', name: '打听', s: '问一个地区有几名敌人', ok: true });
   if (bHere.includes('医院')) out.push({ id: 'hospitalheal', name: '就医', s: '恢复 1 点生命值', ok: true });
   if (hasRole(c, 'kidnapper')) {
-    const has = c.held.some(h => isBind(h.name));
+    const has = c.held.some(h => isBind(h.name) && canUseBind(c, h.name));
     out.push({ id: 'userope', name: '使用绳索', s: has ? '制伏同区失能敌人' : '没有绳索了',
       ok: has, why: '没有绳索了' });
   }
@@ -2582,7 +2645,7 @@ function bonusRaw(id, p) {
       let illegal = 0;
       got.forEach(g => {
         const d = def(g.name);
-        if (d && (parseInt(d['非法值'], 10) || 0) > 0) illegal++;
+        if (d && (parseInt(d['非法值'], 10) || 0) > 0 && !noDestroyBonus(g.name)) illegal++;
       });
       /* 只有警方销毁才把分数推给警方（v1.5.3 收窄）：黑方烧掉自己的炸药
          只是清理，不给警方送分。原来不分阵营，规则书那句「不论是谁销毁的」
@@ -2605,12 +2668,11 @@ function bonusRaw(id, p) {
     case 'userope': {
       const t = byId(p.target);
       if (!t) return bad('无合法目标');
-      if (!c.held.some(h => isBind(h.name))) return bad('需要绳索');
-      const tool = c.held.find(h => h.name && isBind(h.name)).name;
+      if (!c.held.some(h => h.name && isBind(h.name) && canUseBind(c, h.name))) return bad('需要绳索');
+      const tool = c.held.find(h => h.name && isBind(h.name) && canUseBind(c, h.name)).name;
       payIllegalUse(c, tool);
       consume(c, tool);
       restrain(t, c.id, tool);
-      reveal(c, '制伏'); reveal(t, '被制伏');
       log('rule', `<b>${NM(c)}</b>（用附赠动作）使用绳索制伏了 ${NM(t)}`);
       break;
     }
@@ -2823,7 +2885,7 @@ global.E = {
   /* 物品 */
   def, slotOf, isWeapon, isGun, isShotgun, isLongGun, weaponUses, lethalOf, armorDur,
   atkRange, atkReach,
-  isOnceItem, heldCount, FULL, isFullAmt, amountOf, healTo,
+  isOnceItem, heldCount, FULL, isFullAmt, amountOf, healTo, bindsOf, canUseBind, noDestroyBonus,
   /* 常量 */
   C, ROLES, ITEMS, SHORT, DATA, RULES,
   /* 键与显示名（v1.3.0） */

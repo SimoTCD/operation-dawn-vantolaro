@@ -1091,6 +1091,9 @@ ok(copV.st.restraint && copV.st.bound && copV.st.bound.name === '绳索', '绳�
    JSON.stringify(copV.st.bound));
 ok(cuffer.held.filter(h => h.name === '绳索').length === 1, '绑匪手上少了一根');
 ok(!copV.st.bound || copV.held.every(h => h.name !== '绳索'), '被铐者身上没有多出物品（束具不是装备）');
+ok(cuffer.revealed === false && copV.revealed === false && copV.dark === true,
+  '暗置绑匪用绳索制伏已明置的巡警 → 巡警的明暗状态变为和他相同（也变暗置）',
+  JSON.stringify({ cuffer: cuffer.revealed, copV: copV.revealed }));
 
 const mobNoBind = S18.chars.filter(c => c.name === '马仔')[0];
 mobNoBind.dist = '货场';
@@ -2275,8 +2278,8 @@ head('束具三条');
   const b5r = E.perform('rescue');
   ok(b5r.ok, '⑤ 黑方在同一区救他', b5r.why);
   ok(!b5vic.st.jailed && !b5vic.st.restraint, '⑤ 人自由了、铐子开了');
-  ok(E.S.ground.some(g => g.name === '手铐' && g.dist === '车站'),
-    '⑤ 那副铐子掉在救援者脚下（不是凭空消失）');
+  ok(!E.S.ground.some(g => g.name === '手铐'), '⑤ 黑方救走被手铐铐住的人：手铐不能回收 → 强制销毁，不掉地');
+  ok(!b5vic.st.bound, '⑤ 身上的手铐随之消失（第 2-10 轮）');
 }
 
 /* ─── 第 2-3 轮：监狱囚禁收益翻倍（+2 / +4 / +10）─── */
@@ -2787,6 +2790,252 @@ head('第 2-8 轮：记者「报道」');
     const rr = E.perform('report', { target: mob.id });
     ok(rr.ok && mob.revealed === true, '报道成功（靠可见性，不靠监视）', rr.why);
   }
+}
+
+/* ─── 第 2-10 轮：D12 束具（效果写在各物品里；手铐警方专用；救援决定去向）＋被携带者可见 ─── */
+head('第 2-10 轮：D12 束具');
+
+/* ① 手铐：只有警方角色才能使用或回收（黑方捡到＝用不了） */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const mob = Sx.chars.find(c => c.name === '马仔');
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  mob.dist = '货场'; cop.dist = '货场'; cop.st.stun = true; cop.revealed = true;
+  mob.held = [{ name: '手铐' }, { name: '绳索' }];
+  ok(E.canUseBind(mob, '手铐') === false && E.canUseBind(mob, '绳索') === true,
+    '黑方：手铐用不了、绳索能用');
+  ok(E.bindsOf(mob).length === 1 && E.bindsOf(mob)[0] === '绳索',
+    '黑方可用的束具只剩绳索（手铐被滤掉）', JSON.stringify(E.bindsOf(mob)));
+  mob.held = [{ name: '手铐' }];
+  E.startAct(mob.id);
+  let rr = E.perform('subdue', { target: cop.id, tool: '手铐' });
+  ok(rr.ok === false && /只有警方角色才能使用/.test(rr.why || ''),
+    '黑方拿手铐制伏被拒：该束具只有警方角色才能使用', rr.why);
+  const ck = E.check(mob, 'subdue');
+  ok(ck.ok === false && /只有警方角色才能使用/.test(ck.why || ''),
+    '手里只剩手铐时 reason 仍是「只有警方角色才能使用」（不是「需要一件束具」）', ck.why);
+  ok(E.canUseBind(cop, '手铐') === true && E.bindsOf(cop).indexOf('手铐') >= 0,
+    '警方（巡警）能用手铐');
+  ok(E.noDestroyBonus('绳索') === true && E.noDestroyBonus('手铐') === false,
+    '「销毁此物品不增加支持度」读自绳索效果（手铐没有这句）');
+}
+
+/* ② 手铐：制伏时明置自己和目标 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const watcher = Sx.chars.filter(c => c.name === '巡警')[1];
+  const mob = Sx.chars.find(c => c.name === '马仔');
+  cop.dist = '车站'; watcher.dist = '车站'; mob.dist = '车站';
+  cop.revealed = false; cop.dark = true;
+  mob.st.stun = true; mob.revealed = false; mob.dark = true;
+  watcher.watch = mob.id;                 // 监视让暗置的马仔对警方可见
+  E.startAct(cop.id);
+  const rr = E.perform('subdue', { target: mob.id, tool: '手铐' });
+  ok(rr.ok && mob.st.restraint && mob.st.bound && mob.st.bound.name === '手铐',
+    '警方用手铐制伏成功', rr.why);
+  ok(cop.revealed === true && mob.revealed === true && mob.dark === false,
+    '手铐：进行制伏时，明置自己和目标（双方原本都暗置）',
+    JSON.stringify({ cop: cop.revealed, mob: mob.revealed }));
+}
+
+/* ③ 绳索：目标的明暗状态变为和自己相同 */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const kid = Sx.chars.find(c => c.name === '绑匪');
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  kid.dist = '货场'; cop.dist = '货场';
+  kid.revealed = false; kid.dark = true;
+  cop.st.stun = true; cop.revealed = true;
+  E.startAct(kid.id);
+  const rr = E.perform('subdue', { target: cop.id, tool: '绳索' });
+  ok(rr.ok && cop.st.restraint && cop.st.bound.name === '绳索', '暗置绑匪用绳索制伏明置巡警', rr.why);
+  ok(kid.revealed === false, '暗置绑匪自己仍暗置');
+  ok(cop.revealed === false && cop.dark === true,
+    '明置巡警被暗置绑匪铐走 → 巡警也变暗置（明暗状态与他相同＝无声绑人）',
+    JSON.stringify({ kid: kid.revealed, cop: cop.revealed }));
+  ok(E.disabled(cop) === true, '被制伏仍然失能');
+}
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const kid = Sx.chars.find(c => c.name === '绑匪');
+  const killer = Sx.chars.find(c => c.name === '杀手');
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  kid.dist = '货场'; cop.dist = '货场'; killer.dist = '石板巷';
+  kid.revealed = false; kid.dark = true; cop.revealed = false; cop.dark = true;
+  cop.st.stun = true;
+  killer.watch = cop.id;                 // 监视让暗置巡警对黑方可见
+  E.startAct(kid.id);
+  const rr = E.perform('subdue', { target: cop.id, tool: '绳索' });
+  ok(rr.ok && cop.revealed === false && kid.revealed === false,
+    '暗置绑匪用绳索制伏暗置巡警 → 双方都仍暗置', rr.why);
+}
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const kid = Sx.chars.find(c => c.name === '绑匪');
+  const killer = Sx.chars.find(c => c.name === '杀手');
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  kid.dist = '货场'; cop.dist = '货场'; killer.dist = '石板巷';
+  kid.revealed = true; kid.dark = false;
+  cop.revealed = false; cop.dark = true; cop.st.stun = true;
+  killer.watch = cop.id;
+  E.startAct(kid.id);
+  const rr = E.perform('subdue', { target: cop.id, tool: '绳索' });
+  ok(rr.ok && cop.revealed === true && cop.dark === false,
+    '明置绑匪用绳索制伏暗置巡警 → 巡警也被明置（变为和自己相同）', rr.why);
+}
+/* ④ 附赠动作「使用绳索」（绑匪）同样走束具的明暗效果 */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const kid = Sx.chars.find(c => c.name === '绑匪');
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  kid.dist = '货场'; cop.dist = '货场';
+  kid.revealed = false; kid.dark = true;
+  cop.st.stun = true; cop.revealed = true;
+  const sup0 = Sx.support;
+  const n0 = kid.held.filter(h => h.name === '绳索').length;
+  E.startAct(kid.id);
+  const rr = E.bonus('userope', { target: cop.id });
+  ok(rr.ok && cop.st.restraint && cop.st.bound && cop.st.bound.name === '绳索',
+    '绑匪用附赠动作「使用绳索」制伏', rr.why);
+  ok(kid.held.filter(h => h.name === '绳索').length === n0 - 1, '用掉一根绳索');
+  ok(cop.revealed === false && kid.revealed === false,
+    '使用绳索同样按束具效果：明置巡警被暗置绑匪变暗置');
+  ok(Sx.support === sup0, '黑方用绳索制伏不扣支持度（只有警方用非法物品才扣）', `${sup0}→${Sx.support}`);
+}
+
+/* ⑤ 销毁绳索不增加支持度（毒针对照） */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  cop.dist = '车站';
+  Sx.ground = [{ dist: '车站', name: '绳索' }];
+  const sup0 = Sx.support;
+  openAct(cop.id);
+  let rr = E.bonus('destroyitem', { picks: [{ k: 'ground', i: 0 }] });
+  ok(rr.ok && Sx.support === sup0,
+    '警方销毁绳索（写明「销毁此物品不增加支持度」）→ 支持度不变', `${sup0}→${Sx.support}`);
+  ok(!Sx.ground.length && Sx.log.some(l => /销毁/.test(l.msg || '') && /绳索/.test(l.msg || '')),
+    '绳索确实被销毁并记了日志');
+  Sx.ground = [{ dist: '车站', name: '毒针' }];
+  openAct(cop.id);
+  rr = E.bonus('destroyitem', { picks: [{ k: 'ground', i: 0 }] });
+  ok(rr.ok && Sx.support === sup0 + 1,
+    '对照：销毁毒针仍 +1', `${sup0}→${Sx.support}`);
+}
+
+/* ⑥ 救援：束具去向由解救者决定（回收／掉地／销毁）；不能回收则强制销毁 */
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const res = Sx.chars.find(c => c.name === '谈判专家');
+  const ally = Sx.chars.filter(c => c.name === '刑警')[0];
+  res.dist = '石板巷'; ally.dist = '石板巷'; res.held = [];
+  const cuff = (tool) => { ally.st.restraint = true; ally.cuffedBy = 'test'; ally.st.bound = { name: tool, by: 'test' }; };
+  cuff('绳索');
+  E.startAct(res.id);
+  let rr = E.perform('rescue', { dispose: [{ id: ally.id, choice: 'take' }] });
+  ok(rr.ok && !ally.st.restraint && !ally.st.bound, '警方解救同僚，束具「回收」：人自由、身上不再挂绳子', rr.why);
+  ok(res.held.some(h => h.name === '绳索'), '回收的绳索进了救援者手里');
+  Sx.ground = []; res.held = [];
+  cuff('绳索');
+  E.startAct(res.id);
+  rr = E.perform('rescue', { dispose: [{ id: ally.id, choice: 'destroy' }] });
+  ok(rr.ok && !ally.st.bound && !Sx.ground.some(g => g.name === '绳索') && !res.held.length,
+    '「销毁」：绳索不进手里也不掉地（移出本局）', rr.why);
+  cuff('手铐');
+  E.startAct(res.id);
+  rr = E.perform('rescue', { dispose: [{ id: ally.id, choice: 'drop' }] });
+  ok(rr.ok && !ally.st.bound && Sx.ground.some(g => g.name === '手铐' && g.dist === '石板巷'),
+    '「掉地」：束具掉在救援者脚下的区', rr.why);
+  Sx.ground = [];
+  res.held = [{ name: '手枪' }, { name: '手枪' }, { name: '手枪' }];
+  cuff('绳索');
+  E.startAct(res.id);
+  rr = E.perform('rescue', { dispose: [{ id: ally.id, choice: 'take' }] });
+  ok(rr.ok && E.heldCount(res) === 3 && !res.held.some(h => h.name === '绳索')
+    && Sx.ground.some(g => g.name === '绳索'),
+    '持有上限已满时「回收」退化为掉地（仍不超 3 件）', `${E.heldCount(res)}`);
+}
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const res = Sx.chars.find(c => c.name === '杀手');
+  const ally = Sx.chars.find(c => c.name === '绑匪');
+  res.dist = '货场'; ally.dist = '货场';
+  ally.st.restraint = true; ally.cuffedBy = 'test'; ally.st.bound = { name: '手铐', by: 'test' };
+  Sx.ground = [];
+  E.startAct(res.id);
+  let rr = E.perform('rescue', { dispose: [{ id: ally.id, choice: 'take' }] });
+  ok(rr.ok && !ally.st.restraint && !ally.st.bound, '黑方解救同伙成功', rr.why);
+  ok(!Sx.ground.some(g => g.name === '手铐') && !res.held.some(h => h.name === '手铐'),
+    '黑方救被手铐铐住的同伙：不能回收 → 即使选了回收也强制销毁（不掉地、不进手）');
+  Sx.ground = [];
+  ally.st.restraint = true; ally.cuffedBy = 'test'; ally.st.bound = { name: '绳索', by: 'test' };
+  E.startAct(res.id);
+  rr = E.perform('rescue', { dispose: [{ id: ally.id, choice: 'take' }] });
+  ok(rr.ok && res.held.some(h => h.name === '绳索') && !ally.st.bound,
+    '黑方救被绳索铐住的同伙：绳索不是警方专用 → 可以回收', rr.why);
+}
+/* 劫囚（关在警察局、无守卫）同样按 dispose 处置束具 */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const res = Sx.chars.find(c => c.name === '杀手');
+  const v = Sx.chars.find(c => c.name === '马仔');
+  Sx.chars.filter(c => c.side === 'police').forEach(c => { c.dist = '墓园'; });
+  res.dist = '车站'; v.dist = '车站';
+  v.st.bound = { name: '手铐', by: 'police' };
+  E.imprison(v, '车站', E.jailAt(v, '车站'));
+  ok(v.st.jailed && v.st.bound && v.st.bound.name === '手铐', '羁押在警察局：手铐仍在他身上');
+  Sx.ground = [];
+  E.startAct(res.id);
+  const rr = E.perform('rescue', { dispose: [{ id: v.id, choice: 'take' }] });
+  ok(rr.ok && !v.st.jailed && !v.st.restraint, '黑方劫囚成功（当前区无守卫）', rr.why);
+  ok(!v.st.bound && !Sx.ground.some(g => g.name === '手铐') && !res.held.some(h => h.name === '手铐'),
+    '劫囚时黑方也不能回收手铐 → 强制销毁');
+}
+
+/* ⑦ 被另一角色携带的角色总是对其携带者可见（第 2-10 轮新增） */
+E.newGame(); toTurn(t => t.side === 'mafia' && t.day === 1);
+{
+  const Sx = E.S;
+  const car = Sx.chars.find(c => c.name === '杀手');
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  car.dist = '河湾'; cop.dist = '河湾';
+  car.revealed = false; car.dark = true;
+  cop.revealed = true; cop.dark = false; cop.st.stun = true;   // 先明置（黑方看得见才扛得动）
+  E.startAct(car.id);
+  const rr = E.perform('carry', { target: cop.id });
+  ok(rr.ok && cop.st.carriedBy === car.id, '暗置杀手扛走失能的明置巡警', rr.why);
+  ok(cop.revealed === false && cop.dark === true, '被携带者的明暗跟随携带者 → 巡警随杀手一起暗置');
+  ok(E.seenBy(cop, 'mafia') === true,
+    '被携带者总是对携带者（一方）可见：已经变暗置的巡警仍对黑方可见');
+  ok(E.missing(cop, 'police') === true && E.seenBy(cop, 'police') === false,
+    '对警方：己方被暗置的敌人扛走 → 失踪（看不见、选不中）');
+}
+E.newGame(); toTurn(t => t.slot === 0 && t.day === 1);
+{
+  const Sx = E.S;
+  const cop = Sx.chars.filter(c => c.name === '巡警')[0];
+  const mob = Sx.chars.find(c => c.name === '马仔');
+  cop.dist = '河湾'; mob.dist = '河湾';
+  cop.revealed = false; cop.dark = true;
+  mob.revealed = true; mob.dark = false; mob.st.stun = true;
+  E.startAct(cop.id);
+  const rr = E.perform('carry', { target: mob.id });
+  ok(rr.ok && mob.st.carriedBy === cop.id, '暗置巡警扛走失能的明置马仔', rr.why);
+  ok(mob.revealed === false, '被携带者明暗跟随携带者 → 马仔随巡警一起暗置');
+  ok(E.seenBy(mob, 'police') === true,
+    '被携带者总是对携带者（一方）可见：变暗置的马仔仍对警方可见');
+  ok(E.missing(mob, 'mafia') === true, '对黑方：己方被暗置的敌人扛走 → 失踪');
 }
 
 /* ─── 10. 整局推进 ─── */
