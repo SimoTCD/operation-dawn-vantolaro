@@ -235,6 +235,10 @@ const PREFS = {
      默认关：『被震慑』已经回答了『他为什么不能动』，再挂一个抽象的『失能』
      只是同一件事说两遍。打开之后那颗会淡一档跟在后面，给需要「归类」的人。 */
   stBoth: false,
+  /* 黑市图标角标（第 2-11 轮）：只对黑方视角生效，警方视角始终看不到。
+     已关＝本局黑市已用掉；开启＝此刻能进（夜间且没用掉）。 */
+  bmClosedTag: 'always', // 「黑市已关」：hide / night（仅在夜晚展示）/ always
+  bmOpenTag: 'night',    // 「黑市开启」：hide / night（仅在夜晚展示）
   drawer: false,       // ⛔ 已停用（第 4 轮锁死 false）。留着键只为兼容老存档
   orient: 'auto',      // 窄屏的布局方向：auto（横屏两栏／竖屏单栏）/ portrait / landscape
   /* 栏①「态势」在两栏形态下放哪：right（默认，压在行动栏上方）／left（左下角，和日志同高）。
@@ -266,6 +270,7 @@ const PREF_KEY = {
   legend: 'vt_legend', zoomTop: 'vt_zoomtop', zoomPanel: 'vt_zoompanel',
   notitle: 'vt_notitle', keys: 'vt_keys', numKeys: 'vt_numkeys',
   keyHints: 'vt_keyhints', itemScale: 'vt_itemscale', itemDlg: 'vt_itemdlg', stBoth: 'vt_stboth',
+  bmClosedTag: 'vt_bmclosedtag', bmOpenTag: 'vt_bmopentag',
   drawer: 'vt_drawer', night: 'vt_night', nightLevel: 'vt_nightlevel', orient: 'vt_orient',
   tokNight: 'vt_toknight', bldgNight: 'vt_bldgnight', zoomRail: 'vt_zoomrail',
   aimIn: 'vt_aimin', aimOut: 'vt_aimout', statSide: 'vt_statside',
@@ -781,8 +786,17 @@ function renderTurnbar() {
   if (s.over) hint = '对局已结束';
   else if (s.auto) hint = '无人可动 —— <b>强制跳过本回合</b>';
   else if (s.act) {
-    const used = [s.act.action ? '动作✅️' : '动作', s.act.bonus ? '附赠动作✅️' : '附赠动作', `移动 ${s.act.moves} 步`];
-    hint = `激活中：<b>${nmTxt(E.byId(s.act.id))}</b><br><span style="font-size:10.5px;color:var(--c-ui-textFaint)">${used.join(' · ')}</span>`;
+    /* 已执行过的那几项打删除线（第 2-11 轮）：
+       超支开着时漏下去＝还能再做（绿）；没开＝真的用完了（淡）。
+       两种颜色都走主题两套（--c-ui-doneOn / --c-ui-doneOff），不在 JS 里写死。 */
+    const cls = E.isOverdraft() ? 'tu-on' : 'tu-off';
+    const u = (done, txt) => (done ? `<s class="${cls}">${txt}</s>` : txt);
+    const used = [
+      u(!!s.act.action, L('turn.used.act')),
+      u(!!s.act.bonus, L('turn.used.bonus')),
+      u(s.act.moves <= 0, L('turn.used.move', { n: s.act.moves })),
+    ];
+    hint = `${L('turn.act.ing')}：<b>${nmTxt(E.byId(s.act.id))}</b><br><span style="font-size:10.5px;color:var(--c-ui-textFaint)">${used.join(' · ')}</span>`;
   } else if (FO.kind === 'char') hint = '选「激活」或「休养」';
   else if (FO.kind === 'district') hint = `在看 <b>${esc(FO.key)}</b><br><span style="font-size:10.5px;color:var(--c-ui-textFaint)">点击棋子开始行动</span>`;
   else if (FO.kind === 'building') hint = `在看 <b>${esc(bsplit(FO.key)[1])}</b><br><span style="font-size:10.5px;color:var(--c-ui-textFaint)">${esc(bsplit(FO.key)[0])}</span>`;
@@ -1096,6 +1110,23 @@ function hideoutVis() {
    建筑是跟着区的位置走的，洞必须跟着搬。 */
 let BLDG_HOLES = [];
 
+/* 黑市图标上的角标（第 2-11 轮）：只对黑方视角露；警方视角始终看不到。
+   状态是唯一真相：已关＝本局黑市已用掉（blackMarketOpen===false）；
+   开启＝此刻可以进（还没用掉 且 是夜间）。
+   设置只决定「按状态该画的角标露不露」：
+     PREFS.bmClosedTag → hide / night / always
+     PREFS.bmOpenTag   → hide / night（开启本身只在夜间成立） */
+function bmTag() {
+  const s = S();
+  if (eyeSide() !== 'mafia') return null;
+  const night = E.curTurn().phase === '夜';
+  if (!s.blackMarketOpen) {
+    const m = PREFS.bmClosedTag;
+    return (m === 'always' || (m === 'night' && night)) ? L('bldg.market.closed') : null;
+  }
+  return (night && PREFS.bmOpenTag !== 'hide') ? L('bldg.market.open') : null;
+}
+
 function bldgSVG(k, b, cx, cy, W, cls) {
   BLDG_HOLES.push({ x: cx, y: cy, w: W, h: W });
   const raw = ICONS[b] || '';
@@ -1108,8 +1139,9 @@ function bldgSVG(k, b, cx, cy, W, cls) {
   /* 「效果一局只用一次」的楼，用掉之后整体转灰（R4）。
      只有邮局够格整栋灰：市场关了黑市还能卖公开货，整栋灰会说谎。 */
   const spent = b === BLD_NAME.postoffice && E.lookedUp(k);
-  /* 市场只挂一个「黑市已关」的角标（R4 · 丙）。 */
-  const mb = b === BLD_NAME.market && S().blackMarketOpen === false;
+  /* 市场只挂一个角标：夜晚挂「黑市开启」、用掉后挂「黑市已关」（第 2-11 轮；
+     两者互斥，且只对黑方视角画 —— 见 bmTag）。 */
+  const mtag = b === BLD_NAME.market ? bmTag() : null;
   // 等目标期间（点名一栋楼）：三档光，跟棋子那套一一对应
   const aim = AIM && AIM.bpool && AIM.bpool.has(bkey(k, b));
   const aimCls = !aim ? ''
@@ -1125,9 +1157,9 @@ function bldgSVG(k, b, cx, cy, W, cls) {
       <path d="M${(-W * 0.26).toFixed(1)},${(-W * 0.26).toFixed(1)} L${(W * 0.26).toFixed(1)},${(W * 0.26).toFixed(1)}
                M${(W * 0.26).toFixed(1)},${(-W * 0.26).toFixed(1)} L${(-W * 0.26).toFixed(1)},${(W * 0.26).toFixed(1)}"/>
     </g>` : '';
-  /* 市场的「黑市已关」角标：贴在图标右上角，字走文案表（不写死）。 */
-  const mbadge = mb ? (() => {
-    const t = L('bldg.market.closed');
+  /* 市场的角标（黑市开启／黑市已关）：贴在图标右上角，字走文案表（不写死）。 */
+  const mbadge = mtag ? (() => {
+    const t = mtag;
     const f = Math.max(7.5, W * 0.3), w = f * Array.from(t).length + 7;
     return `<g class="bbadge" transform="translate(${(W / 2).toFixed(1)},${(-W / 2 - 3).toFixed(1)})">
       <rect x="${(-w).toFixed(1)}" y="${(-f - 4).toFixed(1)}" width="${w.toFixed(1)}" height="${(f + 6).toFixed(1)}" rx="3"/>
@@ -1985,32 +2017,68 @@ function useActionFor(vars) {
   if (vars.some(v => String(v['效果'] || '').includes('束具'))) return 'subdue';
   return null;
 }
+/* 一个用法行的小标题（第 2-11 轮）：用法 → 动作标签 → 使用方式，都没有就空着。
+   以前一律退回『—』，于是「绳索」那行的标题真的画出一条横线 —— 不怪玩家把它
+   当成破折号 bullet。数据表里『—』是「没有这一项」的意思，不是显示字。 */
+function useNameOf(v) {
+  const a = v['用法'], b = v['动作标签'], c = v['使用方式'];
+  const pick = (x) => (x && x !== '—') ? x : '';
+  return pick(a) || pick(b) || pick(c);
+}
 function itemDialog(c, i) {
   const h = c.held[+i];
   if (!h) return;
   const vars = E.ITEMS[h.name] || [];
   const d = vars[0] || {};
   const ill = illOf(h.name);
-  const rows = vars.map(v => `<div class="kv"><span class="k">${
-      esc(v['用法'] && v['用法'] !== '—' ? v['用法'] : (v['动作标签'] || '—'))}</span>
-      <span class="v">${md(v['效果'] || '—')}</span></div>`).join('');
   const act = useActionFor(vars);
   const ck = act ? E.check(c, act) : null;
   /* 「现在使用」只有在这个人正被激活时才有意义 —— 平时点下去只会得到一句
      「本次激活期间已经执行过动作」，那是把玩家往坑里带。 */
   const acting = !!(S().act && S().act.id === c.id);
-  const body = `
-    <div class="kv"><span class="k">类别</span><span class="v">${esc(d['类别'] || '—')}</span></div>
-    <div class="kv"><span class="k">非法值</span><span class="v">${
-      ill ? `<b style="color:var(--c-ui-danger)">${ill}</b>　·　警方每次使用 −${ill}　·　销毁 +1 支持度`
-          : '不违法'}</span></div>
-    ${rows}
-    ${act ? `<div class="kv"><span class="k">现在</span><span class="v">${
-      !acting ? '要先激活这个人才用得掉'
-      : (ck && ck.ok ? '可以用掉' : `用不了：${esc((ck && ck.why) || '—')}`)}</span></div>` : ''}`;
-  const btns = [{ label: '关闭', cls: 'ghost', fn: closeDlg }];
+
+  /* 第 2-11 轮重排：先回答「能不能用」→ 再给「效果」（字号略大、上下留白）
+     → 其余信息（非法、类别）。无条件可用时「使用条件」整行不画：
+     那时这一行只会是一句「可以用」——等于没说。 */
+  const cond = !act ? ''
+    : !acting ? `<div class="kv item-cond"><span class="k">${L('item.cond')}</span><span class="v">${L('item.cond.needAct')}</span></div>`
+    : (ck && ck.ok) ? ''
+    : `<div class="kv item-cond"><span class="k">${L('item.cond')}</span><span class="v">${L('item.cond.no', { why: esc((ck && ck.why) || '—') })}</span></div>`;
+
+  /* 单效果直接写；多个用法／多个效果 → 无序列表，每条拿用法名当小标题。 */
+  let eff = '';
+  if (vars.length === 1) {
+    eff = `<div class="kv item-eff"><span class="v">${md(vars[0]['效果'] || '—')}</span></div>`;
+  } else if (vars.length > 1) {
+    eff = `<div class="kv item-eff"><span class="v"><ul class="uses">${vars.map(v => {
+      const nm = useNameOf(v);
+      return `<li>${nm ? `<span class="uh">${esc(nm)}</span>` : ''}${md(v['效果'] || '—')}</li>`;
+    }).join('')}</ul></span></div>`;
+  }
+
+  const illTxt = ill
+    ? L(E.noDestroyBonus(h.name) ? 'item.illegal.nodestroy' : 'item.illegal', { n: ill })
+    : L('item.legal');
+  const cat = d['类别'];
+  const catRow = (cat && cat !== '—')
+    ? `<div class="kv item-info"><span class="k">${L('item.cat')}</span><span class="v">${esc(cat)}</span></div>` : '';
+  const body = `${cond}${eff}
+    <div class="kv item-info"><span class="v">${illTxt}</span></div>${catRow}`;
+
+  const btns = [{ label: L('dlg.close'), cls: 'ghost', fn: closeDlg }];
   if (act && acting && ck && ck.ok) {
-    btns.push({ label: `现在${actLabel(act)}`, cls: 'primary', fn: () => { closeDlg(); clickAction(act); } });
+    /* 手上这件就是武器：直接用「它」进选目标，不再弹一遍武器列表。 */
+    const wopts = act === 'attack' ? (ck.opts || []).filter(o => o.w === h.name) : [];
+    if (wopts.length) {
+      btns.push({ label: L('item.atk.btn', { w: h.name }), cls: 'primary', fn: () => {
+        closeDlg();
+        holdSet('attack');
+        if (wopts.length === 1) return attackWith(c, wopts[0], 'attack');
+        pick(L('atk.pick.use'), weaponItems(wopts), (it) => attackWith(c, wopts[it.val], 'attack'));
+      } });
+    } else {
+      btns.push({ label: L('item.now.btn', { act: actLabel(act) }), cls: 'primary', fn: () => { closeDlg(); clickAction(act); } });
+    }
   }
   dlg(esc(h.name), body, btns);
 }
@@ -3461,30 +3529,38 @@ function clickAttack(c) {
    于是「附赠动作追击」打到一半拐去了 `E.perform('attack')`，也就是**动作位**；
    动作已经用掉过，就弹一句「本次激活期间已经执行过动作」然后什么都没发生，
    可瞄准态已经清了、地图还留着那一层光 —— 看起来就是「卡死、Esc 也退不出来」。 */
-function chooseWeapon(c, opts, name, after) {
-  pick('选武器', opts.map((o, i) => ({
+/* 一把武器的选项 → pick() 的行。选武器与「用{武器}攻击」共用同一份，
+   副标题（伤害 · 致命性 · 射程）才不会一边改了一边没改。 */
+function weaponItems(opts) {
+  return opts.map((o, i) => ({
     t: o.n,
     s: `${o.dmg} 点${o.type} · ${o.lth}致命${o.sniper ? L('atk.snipe.sub')
       : (o.w === '狙击步枪' ? ' · 无视防具' : '')
       + (o.rng > 0 ? L('atk.range.sub', { n: o.rng }) : '')}`,
     val: i,
-  })), (it) => {
-    const atk = opts[it.val];
-    /* 射程（第 11 轮 R136）：范围 0 只及同区；+1 及邻区。目标池与引擎用同一个
-       `atkReach()`，免得「界面让我点、点完说不合法」。 */
-    const reach = E.atkReach(c, atk.rng || 0);
-    if (atk.sniper) {
-      const pool = S().chars.filter(t => t.side !== c.side && E.watchSetOf(c).has(t.id) && E.alive(t) && !t.st.jailed
-        && reach.includes(t.dist) && E.seenBy(t, c.side));
-      if (!pool.length) return abortAct(L('atk.snipe.none'));
-      return askTarget(pool, actLabel('snipe') + ' · 选目标', (tid) =>
-        after ? after(tid, atk) : run(() => E.perform('snipe', { target: tid })));
-    }
-    atk.ignore = atk.w === '狙击步枪';
-    atk.consume = !!(atk.use && atk.use['效果'] && atk.use['效果'].includes('消耗'));
-    chooseTarget(c, S().chars.filter(t => reach.includes(t.dist) && t.side !== c.side && E.alive(t) && !t.st.jailed && E.seenBy(t, c.side)),
-      name, (tid) => (after ? after(tid, atk) : run(() => E.perform('attack', { target: tid, atk }))));
-  });
+  }));
+}
+/* 选定一件武器之后的全部流程。抽出来只为一件事（第 2-11 轮）：
+   物品详情里的「用{武器}攻击」直接复用这里 —— 两条路必须走同一套
+   合法目标池、狙击流程与消耗标记，否则「从物品详情打」会绕开射程／暗袭。 */
+function attackWith(c, atk, name, after) {
+  /* 射程（第 11 轮 R136）：范围 0 只及同区；+1 及邻区。目标池与引擎用同一个
+     `atkReach()`，免得「界面让我点、点完说不合法」。 */
+  const reach = E.atkReach(c, atk.rng || 0);
+  if (atk.sniper) {
+    const pool = S().chars.filter(t => t.side !== c.side && E.watchSetOf(c).has(t.id) && E.alive(t) && !t.st.jailed
+      && reach.includes(t.dist) && E.seenBy(t, c.side));
+    if (!pool.length) return abortAct(L('atk.snipe.none'));
+    return askTarget(pool, actLabel('snipe') + ' · 选目标', (tid) =>
+      after ? after(tid, atk) : run(() => E.perform('snipe', { target: tid })));
+  }
+  atk.ignore = atk.w === '狙击步枪';
+  atk.consume = !!(atk.use && atk.use['效果'] && atk.use['效果'].includes('消耗'));
+  chooseTarget(c, S().chars.filter(t => reach.includes(t.dist) && t.side !== c.side && E.alive(t) && !t.st.jailed && E.seenBy(t, c.side)),
+    name, (tid) => (after ? after(tid, atk) : run(() => E.perform('attack', { target: tid, atk }))));
+}
+function chooseWeapon(c, opts, name, after) {
+  pick(L('atk.pick.weapon'), weaponItems(opts), (it) => attackWith(c, opts[it.val], name, after));
 }
 
 /* 使用物品 = 「花掉一件东西」的入口：治疗 / 炸毁建筑 / 自爆。
@@ -6086,6 +6162,10 @@ function boot() {
          旧档里的 50 已经不存在了，按「最小的那档」抬到 75 —— 不这么做的话，
          升级后物品清单会突然回到默认大小，玩家会以为设置被重置了。 */
       PREFS.stBoth = localStorage.getItem(PREF_KEY.stBoth) === '1';
+      const bc = localStorage.getItem(PREF_KEY.bmClosedTag);
+      if (bc === 'hide' || bc === 'night' || bc === 'always') PREFS.bmClosedTag = bc;
+      const bo = localStorage.getItem(PREF_KEY.bmOpenTag);
+      if (bo === 'hide' || bo === 'night') PREFS.bmOpenTag = bo;
       const is = parseInt(localStorage.getItem(PREF_KEY.itemScale), 10);
       if (is >= 75 && is <= 150) PREFS.itemScale = is;
       else if (is === 50) PREFS.itemScale = 75;
@@ -6527,6 +6607,19 @@ function boot() {
         <label class="set-sw"><input type="checkbox" id="set-stboth" ${PREFS.stBoth ? 'checked' : ''}>${L('set.stboth')}</label>
       </div>
       <div class="set-note">${L('set.stboth.note')}</div>
+      <div class="set-row">
+        <span class="set-k">${L('set.bmClosed')}</span>
+        <div class="set-btns" id="set-bmclosed">${[
+          ['hide', L('set.bm.hide')], ['night', L('set.bm.night')], ['always', L('set.bm.always')],
+        ].map(([k, t]) => `<button data-v="${k}" class="${PREFS.bmClosedTag === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      </div>
+      <div class="set-row">
+        <span class="set-k">${L('set.bmOpen')}</span>
+        <div class="set-btns" id="set-bmopen">${[
+          ['hide', L('set.bm.hide')], ['night', L('set.bm.night')],
+        ].map(([k, t]) => `<button data-v="${k}" class="${PREFS.bmOpenTag === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      </div>
+      <div class="set-note">${L('set.bm.note')}</div>
     </div>`;
 
   const paneMark = () => `
@@ -6539,11 +6632,13 @@ function boot() {
       <div class="set-note">${L('set.token.note')}</div>
       <div class="set-row mul">
         <span class="set-k">${L('set.view')}</span>
-        <label class="set-sw"><input type="checkbox" id="set-spot" ${PREFS.spot ? 'checked' : ''}>${L('set.spot')}</label>
-        <label class="set-sw"><input type="checkbox" id="set-legend" ${PREFS.legend ? 'checked' : ''}>${L('set.legend')}</label>
-        <label class="set-sw"><input type="checkbox" id="set-zoomtop" ${PREFS.zoomTop ? 'checked' : ''}>${L('set.zoomtop')}</label>
-        <label class="set-sw"><input type="checkbox" id="set-zoompanel" ${PREFS.zoomPanel ? 'checked' : ''}>${L('set.zoompanel')}</label>
-        <label class="set-sw"><input type="checkbox" id="set-zoomrail" ${PREFS.zoomRail ? 'checked' : ''}>${L('set.zoomrail')}</label>
+        <div class="set-opts">
+          <label class="set-sw"><input type="checkbox" id="set-spot" ${PREFS.spot ? 'checked' : ''}>${L('set.spot')}</label>
+          <label class="set-sw"><input type="checkbox" id="set-legend" ${PREFS.legend ? 'checked' : ''}>${L('set.legend')}</label>
+          <label class="set-sw"><input type="checkbox" id="set-zoomtop" ${PREFS.zoomTop ? 'checked' : ''}>${L('set.zoomtop')}</label>
+          <label class="set-sw"><input type="checkbox" id="set-zoompanel" ${PREFS.zoomPanel ? 'checked' : ''}>${L('set.zoompanel')}</label>
+          <label class="set-sw"><input type="checkbox" id="set-zoomrail" ${PREFS.zoomRail ? 'checked' : ''}>${L('set.zoomrail')}</label>
+        </div>
       </div>
       <div class="set-note">${L('set.view.note')}</div>
       <div class="set-row">
@@ -6863,6 +6958,9 @@ function boot() {
     seg('#set-bldgnight', (v) => { PREFS.bldgNight = v; savePref('bldgNight'); applyNight(true); });
     seg('#set-aimin', (v) => { PREFS.aimIn = v; savePref('aimIn'); renderAll(); });
     seg('#set-aimout', (v) => { PREFS.aimOut = v; savePref('aimOut'); renderAll(); });
+    /* 黑市图标角标（第 2-11 轮）：只影响黑方视角地图上的那一枚标签。 */
+    seg('#set-bmclosed', (v) => { PREFS.bmClosedTag = v; savePref('bmClosedTag'); renderAll(); });
+    seg('#set-bmopen', (v) => { PREFS.bmOpenTag = v; savePref('bmOpenTag'); renderAll(); });
     sw('#set-showout', (on) => {
       PREFS.showOut = on; applyShow();
       const f = FO.kind === 'char' && E.byId(FO.key);

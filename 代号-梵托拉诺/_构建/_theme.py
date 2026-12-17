@@ -326,6 +326,12 @@ UI_DARK = dict(
     danger='#C02830',       # 危险／删除类（重开、掉血字）
     godLamp='#FF3B33',      # 上帝视角亮着的那盏灯（深色底：要亮到刺眼）
     ok='#4E8F63',           # 成功／正向（读档成功、回血字）
+    # 回合条里「已经执行过」的那一项（第 2-11 轮）：划掉 + 换色。
+    #   doneOn  ＝ 调试「允许超支」开着：漏下去还能再做，亮绿（深底上要跳出来）；
+    #   doneOff ＝ 没开超支：真的用完了，取 text 与 panel 的中间值（预计算成实色，
+    #             比 color-mix／opacity 便宜，也不用管底下是哪块面板）。
+    doneOn='#63D083',
+    doneOff='#79746C',
     hover='#221E19',        # 按钮 / 行 hover
     rowHover='#1A1714',     # 日志行 hover
     topA='#17140F',         # 顶栏渐变 上
@@ -381,6 +387,10 @@ UI_LIGHT = dict(
     danger='#A8242A',       # 危险／删除
     godLamp='#B0121A',      # 上帝视角那盏灯（浅色底：亮红发飘，压深一档）
     ok='#2F6B45',           # 成功／正向
+    # 回合条「已执行」的两档（第 2-11 轮）：浅底上绿要压深才看得出来；
+    # 「淡」取 text 与 panel 的中间值（预计算实色，不靠半透明）。
+    doneOn='#1F7F45',
+    doneOff='#88827A',
     hover='#E3DACA',        # 按钮 / 行 hover
     rowHover='#E2D9C8',     # 日志行 hover
     topA='#F7F2E7',         # 顶栏渐变 上
@@ -541,7 +551,7 @@ def _flat(d, prefix):
 
 # 界面里「跟着深浅模式换」的键。其余（阵营色、地图、棋子）两套共用。
 _UI_KEYS = ['bg', 'panel', 'panel2', 'line', 'lineSoft', 'text', 'textDim', 'textFaint',
-            'focus', 'focusInk', 'danger', 'ok', 'hover', 'rowHover', 'godLamp',
+            'focus', 'focusInk', 'danger', 'ok', 'doneOn', 'doneOff', 'hover', 'rowHover', 'godLamp',
             'topA', 'topB', 'mask', 'shadow', 'track', 'ruleBg',
             'logGold', 'logRed', 'logGreen', 'logPartyPolice', 'logPartyMafia',
             'whoPoliceBg', 'whoPoliceText', 'whoMafiaBg', 'whoMafiaText',

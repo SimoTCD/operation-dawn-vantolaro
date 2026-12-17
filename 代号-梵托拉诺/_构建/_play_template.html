@@ -1187,6 +1187,12 @@ body.stat-left .mtr.collapsed .mtr-t{
 .set-note + .set-note{margin-top:8px}
 /* 同一组里另起一行（比如四个开关排两行）：比正常分组紧凑，但仍看得出是一组 */
 .set-row.tight{margin-top:6px}
+/* 多开关组（地图显示）在横屏／宽屏下：标题左列，开关在右列里自动折行 ——
+   折下来的那些仍从右列起点对齐（悬挂对齐），不会跑回标题底下。
+   竖屏（≤620px）改回「标题一行、每个开关各一行」，见文件末尾的竖屏段。 */
+.set-row.mul{align-items:flex-start}
+.set-row.mul > .set-k{line-height:calc(24px * var(--ui))}
+.set-opts{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 /* 宽度必须跟着 --ui 一起缩：字号 250% 时「提示停留时间」要 165px，
    写死 76px 就会折成两行，把整行按钮挤歪。nowrap 是保险。 */
 .set-k{flex:none;width:calc(76px * var(--ui));white-space:nowrap;font-size:calc(11px * var(--ui));letter-spacing:.08em;color:var(--c-ui-textFaint)}
@@ -1324,6 +1330,11 @@ body.stat-left .mtr.collapsed .mtr-t{
 .turnbar .who.mafia{background:var(--c-ui-whoMafiaBg);border-color:var(--c-ui-whoMafiaBg);color:var(--c-ui-whoMafiaText)}
 .turnbar .hint{color:var(--c-ui-textDim);font-size:calc(11.5px * var(--ui));line-height:1.4;flex:1}
 .turnbar .hint b{color:var(--c-ui-text);font-weight:600}
+/* 已执行过的那一项（第 2-11 轮）：划掉 ＋ 换色。绿＝超支开着还能再做，
+   淡＝真的用完了（--c-ui-doneOn / --c-ui-doneOff 两套主题各配一个）。 */
+.turnbar .hint s{text-decoration-thickness:1px}
+.turnbar .hint s.tu-on{color:var(--c-ui-doneOn)}
+.turnbar .hint s.tu-off{color:var(--c-ui-doneOff)}
 
 /* 角色详情 */
 .detail{flex:1;overflow-y:auto;min-height:0;padding:6px 15px 16px}
@@ -1452,6 +1463,15 @@ button.stjump:hover{border-color:var(--c-ui-textDim)}
 .kv{display:flex;gap:8px;font-size:calc(11.5px * var(--ui));line-height:1.75;color:var(--c-ui-textDim)}
 .kv .k{color:var(--c-ui-textFaint);flex:none;width:calc(4em + 9px);white-space:nowrap}
 .kv .v{flex:1;min-width:0;word-break:break-word}
+/* 物品详情（第 2-11 轮重排）：使用条件 → 效果（大一号、上下留白）→ 其余信息。
+   效果是「这件东西到底干什么的」——玩家最先找的那一段，得压得住场。 */
+.item-eff{margin-top:14px;margin-bottom:14px;font-size:calc(13px * var(--ui));line-height:1.8;color:var(--c-ui-text)}
+.item-eff:first-child{margin-top:0}
+.item-eff .uses{margin:0;padding-left:1.15em}
+.item-eff .uses li + li{margin-top:10px}
+.item-eff .uses .uh{display:block;font-weight:600;color:var(--c-ui-text);letter-spacing:.04em}
+.item-info{font-size:calc(11px * var(--ui))}
+.illn{color:var(--c-ui-danger);font-weight:600}
 
 .sec{margin-top:15px;border-top:1px solid var(--c-ui-line);padding-top:11px}
 .sech{
@@ -2239,7 +2259,8 @@ html[data-theme="light"] .ibtn:hover{background:rgba(0,0,0,.055)}
   .set-row.rng .set-range{display:flex;width:100%}
   /* 必须多行的组 */
   .set-row.mul > .set-k{display:block;margin:0 0 10px;letter-spacing:.12em}
-  .set-row.mul > .set-sw{display:flex;margin:0 0 10px}
+  .set-opts{display:block}
+  .set-opts > .set-sw{display:flex;margin:0 0 10px}
   .set-row.mul > .set-btns{display:flex;width:max-content;margin:0 0 10px}
 
 }
